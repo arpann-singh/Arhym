@@ -16,91 +16,109 @@ import com.opentune.data.settings.AppSettings
 import com.opentune.data.subsonic.Subsonic
 import java.io.File
 
-/** Where the desktop keeps what it saves: ~/.opentune, read through the shared code's Context. */
-internal val appContext by lazy { android.content.Context(File(System.getProperty("user.home"), ".opentune")) }
+/** Where the desktop keeps what it saves: ~/.Arhym, read through the shared code's Context. */
+internal val appContext by lazy { android.content.Context(File(System.getProperty("user.home"), ".Arhym")) }
 
 fun main(args: Array<String>) {
     if ("--self-check" in args) return selfCheck()
     // Library logs to desktop.log, set before any library asks for its logger.
     Logging.install()
-    // One OpenTune at a time: a second start hands its link to the first and goes.
-    val instance = SingleInstance(File(System.getProperty("user.home"), ".opentune")) { passed ->
+    // One Arhym at a time: a second start hands its link to the first and goes.
+    val instance = SingleInstance(File(System.getProperty("user.home"), ".Arhym")) { passed ->
         if (passed.map(DeepLinks::open).none { it }) DesktopWindow.bringToFront()
     }
     if (!instance.claim()) {
         // The first may be a moment from listening, if it's only just started.
-        repeat(10) { if (instance.handOff(args.toList())) kotlin.system.exitProcess(0); Thread.sleep(300) }
-        System.err.println("NepTune is already running and didn't answer.")
+        repeat(4) { if (instance.handOff(args.toList())) kotlin.system.exitProcess(0); Thread.sleep(120) }
+        System.err.println("Arhym is already running and didn't answer.")
         kotlin.system.exitProcess(0)
     }
     CrashLog.install()
     CrashLog.startDiagnostics()
     // Before anything is drawn: a renderer that failed to start last time is passed over.
     WindowsFrame.chooseRenderer()
-    // The system's fonts read in the background while the rest starts: the first text the window
-    // laid out waited two seconds on that on Windows.
-    Thread({ runCatching { org.jetbrains.skia.FontMgr.default.let { it.familiesCount; it.matchFamilyStyle(null, org.jetbrains.skia.FontStyle.NORMAL) } } }, "font-warm")
-        .apply { isDaemon = true; start() }
-    // opentune:// links: from macOS's Apple Events, this start's own arguments, and set as this app's to open.
-    DeepLinks.listenOnMac()
-    args.forEach { DeepLinks.open(it) }
-    Thread({ DeepLinks.register() }, "links-register").apply { isDaemon = true; start() }
-    // The system's media controls: SMTC, Now Playing or MPRIS, once the window is up.
-    MediaControls.start()
-    Runtime.getRuntime().addShutdownHook(Thread { MediaControls.stop(); instance.release() })
-    // The key the sign-ins are sealed with, from the system's keyring, before anything reads one.
+    // Minimal core state needed before the window opens.
     SecretVault.start()
-    // The shared settings and music server, as the phone starts them.
     AppSettings.init(appContext)
     com.opentune.i18n.Tr.init(appContext)
-    com.opentune.data.lyrics.LyricsDisk.init(appContext)
-    com.opentune.data.tips.Tips.init(appContext)
-    // A setting changed in the last moment before closing is written on its way out.
     Runtime.getRuntime().addShutdownHook(Thread { AppSettings.flush() })
-    Subsonic.init(appContext)
-    com.opentune.data.config.RemoteConfig.init(appContext)
-    com.opentune.data.config.HomeDismissals.init(appContext)
-    // The YouTube Music account, before Home asks for anything: signed in, Home is your own.
-    // SecretVault already keeps the whole account preferences file (sealed with the OS keyring,
-    // or as the listener chose), so the accounts go in as they are, as before.
     com.opentune.data.account.AccountStore.init(appContext, object : com.opentune.data.SecretSealer {
         override fun seal(plain: String) = plain
         override fun open(sealed: String) = sealed
         override fun forget() {}
     })
-    // Its library on YouTube Music, read in the background and again on each sign-in or sign-out.
-    AccountLibrary.start()
-    // Whether a newer release is out, and the install count if the listener turned it on.
-    Updates.start()
-    DesktopUsage.start()
-    // Listen together, run against this computer's player; a guest's controls go to the host.
-    com.opentune.data.together.Together.init(appContext)
-    com.opentune.data.lyrics.LyricsTranslator.init(appContext)
-    com.opentune.data.together.Together.attach(DesktopRoomPlayer)
-    Player.intercept = com.opentune.data.together.Together::intercept
-    DesktopConnect.start()
-    Runtime.getRuntime().addShutdownHook(Thread { DesktopConnect.stop(waitForLeave = true) })
-    // What's playing, to the listener's Discord profile and Last.fm scrobbles, when they've turned them on.
-    DiscordPresence.start()
-    LastFmDesktop.start()
-    // FFmpeg's natives unpack once on first use: done now, off the window's thread, so the first song doesn't wait.
-    Thread({ Ffmpeg.available }, "ffmpeg-load").apply { isDaemon = true; start() }
-    // Covers on the same HTTP client as everything else.
+    // Warm up heavy subsystems in parallel daemon threads so the window opens immediately with zero stall.
+    val bgCounter = java.util.concurrent.atomic.AtomicInteger(1)
+    val bgPool = java.util.concurrent.Executors.newFixedThreadPool(4) { r ->
+        Thread(r, "arhym-bg-init-${bgCounter.getAndIncrement()}").apply { isDaemon = true }
+    }
+    bgPool.submit {
+        runCatching { org.jetbrains.skia.FontMgr.default.let { it.familiesCount; it.matchFamilyStyle(null, org.jetbrains.skia.FontStyle.NORMAL) } }
+        DeepLinks.listenOnMac()
+        args.forEach { DeepLinks.open(it) }
+        runCatching { DeepLinks.register() }
+    }
+    bgPool.submit {
+        com.opentune.data.lyrics.LyricsDisk.init(appContext)
+        LocalLibraryDesktop.start()
+        Subsonic.init(appContext)
+        com.opentune.data.lyrics.LyricsTranslator.init(appContext)
+    }
+    bgPool.submit {
+        com.opentune.data.tips.Tips.init(appContext)
+        com.opentune.data.config.RemoteConfig.init(appContext)
+        com.opentune.data.config.HomeDismissals.init(appContext)
+        AccountLibrary.start()
+        Updates.start()
+        DesktopUsage.start()
+    }
+    bgPool.submit {
+        MediaControls.start()
+        com.opentune.data.together.Together.init(appContext)
+        com.opentune.data.together.Together.attach(DesktopRoomPlayer)
+        Player.intercept = com.opentune.data.together.Together::intercept
+        DesktopConnect.start()
+        LastFmDesktop.start()
+        Ffmpeg.available
+    }
+    bgPool.shutdown()
+    Runtime.getRuntime().addShutdownHook(Thread {
+        MediaControls.stop()
+        DesktopConnect.stop(waitForLeave = true)
+        instance.release()
+    })
+    // Covers on the same HTTP client as everything else, with bounded memory/disk caches.
     SingletonImageLoader.setSafe { context ->
         ImageLoader.Builder(context)
             .components { add(OkHttpNetworkFetcherFactory(callFactory = { Http.client })) }
+            .memoryCache { coil3.memory.MemoryCache.Builder().maxSizeBytes(128L * 1024 * 1024).build() }
+            .diskCache {
+                coil3.disk.DiskCache.Builder()
+                    .directory(okio.Path.Companion.run { appContext.cacheDir.resolve("image_cache").toOkioPath() })
+                    .maxSizeBytes(64L * 1024 * 1024)
+                    .build()
+            }
             .build()
     }
     application {
         // Closing the window keeps the music going in the tray, as BitChord's desktop does,
         // when the tray is there and the setting is on; the tray's Quit ends it.
         var shown by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(true) }
+        var bootTrigger by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
         val inTray by TrayPrefs.keepPlaying.collectAsState()
         val trayed = inTray && TrayPrefs.supported
-        // With the mini player open, closing the window only hides it: the music carries on there.
+        val queue by Player.queue.collectAsState()
+        val index by Player.index.collectAsState()
+        val playing by Player.playing.collectAsState()
+        val currentSong = queue.getOrNull(index)
+        // With play-in-background enabled or the mini player open, closing the window hides it to the tray instead of exiting.
         val close: () -> Unit = { if (trayed || MiniWindow.open.value) shown = false else exitApplication() }
-        DesktopWindow.show = { shown = true }
-        if (TrayPrefs.supported) TrayMenu(onShow = { shown = true }, onQuit = ::exitApplication)
+        val showAndBoot: () -> Unit = {
+            if (!shown) bootTrigger++
+            shown = true
+        }
+        DesktopWindow.show = showAndBoot
+        if (TrayPrefs.supported) TrayMenu(onShow = showAndBoot, onQuit = ::exitApplication)
         // An error inside the window (Compose's own layout has a bug in this version that throws
         // "LayoutNode … not found in RectList" now and then) is written to crash.log and the window
         // carries on drawing from the next frame, instead of closing the app. Only a flood of them
@@ -111,13 +129,47 @@ fun main(args: Array<String>) {
             androidx.compose.ui.platform.LocalLayoutDirection provides
                 if (com.opentune.i18n.Tr.isRtl) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr,
         ) {
+        val windowState = rememberWindowState(size = DpSize(1180.dp, 760.dp))
+        var borderlessFullscreen by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(true) }
+        var savedBounds by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<java.awt.Rectangle?>(null) }
+        fun applyBorderlessFullscreen(fullscreen: Boolean) {
+            val w = DesktopWindow.window ?: return
+            if (fullscreen) {
+                if (!borderlessFullscreen) savedBounds = w.bounds
+                val gcBounds = w.graphicsConfiguration?.bounds
+                    ?: java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().defaultScreenDevice.defaultConfiguration.bounds
+                w.extendedState = java.awt.Frame.NORMAL
+                w.bounds = gcBounds
+            } else {
+                val screenBounds = w.graphicsConfiguration?.bounds
+                    ?: java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().defaultScreenDevice.defaultConfiguration.bounds
+                val restore = savedBounds ?: java.awt.Rectangle(
+                    screenBounds.x + ((screenBounds.width - 1180) / 2).coerceAtLeast(40),
+                    screenBounds.y + ((screenBounds.height - 760) / 2).coerceAtLeast(40),
+                    1180,
+                    760,
+                )
+                w.bounds = restore
+            }
+            borderlessFullscreen = fullscreen
+            Shortcuts.setFullscreenState(fullscreen)
+        }
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            Shortcuts.commands.collect { c ->
+                if (c == Shortcuts.Command.FULLSCREEN) {
+                    applyBorderlessFullscreen(!borderlessFullscreen)
+                } else if (c == Shortcuts.Command.CLOSE && borderlessFullscreen) {
+                    applyBorderlessFullscreen(false)
+                }
+            }
+        }
         Window(
             onCloseRequest = close,
             visible = shown,
             onKeyEvent = Shortcuts::handle,
-            title = "NepTune",
+            title = if (currentSong != null) "${currentSong.title} · ${currentSong.artist} — Arhym 2.1" else "Arhym 2.1",
             icon = rememberLogo(Logo.APP),
-            state = rememberWindowState(size = DpSize(1180.dp, 760.dp)),
+            state = windowState,
             // On Windows the app draws its own title bar (see WindowsFrame), and on Windows 11 the
             // window is see-through for Mica or Acrylic to show. Both are fixed when it's made.
             undecorated = WindowsFrame.drawn,
@@ -135,7 +187,11 @@ fun main(args: Array<String>) {
             }
             DesktopWindow.style(window)
             DesktopWindow.window = window
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                if (borderlessFullscreen) applyBorderlessFullscreen(true)
+            }
             DesktopWindow.close = close
+            LocalLibraryDesktop.attachDropTarget(window)
             if (WindowsFrame.drawn) androidx.compose.runtime.LaunchedEffect(Unit) {
                 // The handle exists once the window is on screen.
                 repeat(20) {
@@ -143,16 +199,25 @@ fun main(args: Array<String>) {
                     kotlinx.coroutines.delay(100)
                 }
             }
-            DesktopApp()
+            androidx.compose.runtime.DisposableEffect(window) {
+                val listener = object : java.awt.event.WindowAdapter() {
+                    override fun windowDeiconified(e: java.awt.event.WindowEvent?) {
+                        bootTrigger++
+                    }
+                }
+                window.addWindowListener(listener)
+                onDispose { window.removeWindowListener(listener) }
+            }
+            DesktopApp(bootTrigger = bootTrigger)
         }
         // The mini player, a window of its own while it's open (see MiniWindow).
-        MiniPlayerWindow(appShown = shown, keepsRunning = trayed, showApp = { shown = true })
+        MiniPlayerWindow(appShown = shown, keepsRunning = trayed, showApp = showAndBoot)
         }
     }
 }
 
 /**
- * `OpenTune --self-check`: loads what the installer must carry (FFmpeg,
+ * `Arhym --self-check`: loads what the installer must carry (FFmpeg,
  * GraalJS, SQLite), prints what it found and exits, failing if any is
  * missing. For checking a packaged build, where the trimmed Java runtime
  * could be short of a module the tests' full one has.
@@ -185,7 +250,7 @@ private fun selfCheck() {
         // AES-GCM and the JNA platform classes on the trimmed runtime, with a key in memory only:
         // this computer's keyring is left alone.
         "Vault" to {
-            val dir = java.nio.file.Files.createTempDirectory("opentune-check").toFile()
+            val dir = java.nio.file.Files.createTempDirectory("Arhym-check").toFile()
             try {
                 SecretVault.start(dir, InMemoryKeys())
                 val file = File(dir, "lastfm.json")
@@ -213,7 +278,7 @@ private fun selfCheck() {
  * hs_err_pid….log in the folder the app was started from.
  */
 internal object CrashLog {
-    private val file = File(File(System.getProperty("user.home"), ".opentune"), "crash.log")
+    private val file = File(File(System.getProperty("user.home"), ".Arhym"), "crash.log")
 
     fun install() {
         val before = Thread.getDefaultUncaughtExceptionHandler()
@@ -223,7 +288,7 @@ internal object CrashLog {
         }
     }
 
-    private val logFile = File(File(System.getProperty("user.home"), ".opentune"), "desktop.log")
+    private val logFile = File(File(System.getProperty("user.home"), ".Arhym"), "desktop.log")
     @Volatile private var log: java.io.PrintStream? = null
 
     /** A line in desktop.log, with the time. */
@@ -248,7 +313,7 @@ internal object CrashLog {
         System.setOut(Tee(System.out, file))
         System.setErr(Tee(System.err, file))
         val rt = Runtime.getRuntime()
-        note("OpenTune ${System.getProperty("jpackage.app-version") ?: "dev"} on ${System.getProperty("os.name")} ${System.getProperty("os.version")} (${System.getProperty("os.arch")}), Java ${System.getProperty("java.version")}, ${rt.availableProcessors()} cores, up to ${rt.maxMemory() / 1_048_576} MB")
+        note("Arhym ${System.getProperty("jpackage.app-version") ?: "dev"} on ${System.getProperty("os.name")} ${System.getProperty("os.version")} (${System.getProperty("os.arch")}), Java ${System.getProperty("java.version")}, ${rt.availableProcessors()} cores, up to ${rt.maxMemory() / 1_048_576} MB")
         Thread({
             var tick = 0
             var stuckSince = 0L
@@ -274,7 +339,7 @@ internal object CrashLog {
                 }
                 if (++tick % 20 == 0) note("Memory ${(rt.totalMemory() - rt.freeMemory()) / 1_048_576} of ${rt.maxMemory() / 1_048_576} MB")
             }
-        }, "opentune-watchdog").apply { isDaemon = true; start() }
+        }, "Arhym-watchdog").apply { isDaemon = true; start() }
     }
 
     /** Writes to both streams. */
@@ -314,7 +379,7 @@ internal object CrashLog {
         val rt = Runtime.getRuntime()
         val text = buildString {
             appendLine("---- ${java.time.ZonedDateTime.now()} ----")
-            appendLine("OpenTune ${System.getProperty("jpackage.app-version") ?: "dev"} on ${System.getProperty("os.name")} ${System.getProperty("os.version")} (${System.getProperty("os.arch")}), Java ${System.getProperty("java.version")}")
+            appendLine("Arhym ${System.getProperty("jpackage.app-version") ?: "dev"} on ${System.getProperty("os.name")} ${System.getProperty("os.version")} (${System.getProperty("os.arch")}), Java ${System.getProperty("java.version")}")
             appendLine("Memory: ${(rt.totalMemory() - rt.freeMemory()) / 1_048_576} MB used of ${rt.maxMemory() / 1_048_576} MB")
             appendLine("Thread: ${thread.name}")
             appendLine(error.stackTraceToString())

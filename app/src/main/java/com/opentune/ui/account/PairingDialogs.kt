@@ -138,7 +138,7 @@ fun ConfirmWatch() {
 /** What the phone says when it couldn't sign a device in, in plain words for each reason. */
 internal fun sendProblem(e: Throwable, status: LanNetworks.Status?, host: String): String {
     val reason = (e as? PairingSender.Failed)?.reason
-    val isolation = "If NepTune still shows the code there, your router may be keeping devices on Wi-Fi apart (AP or client isolation, common on guest networks). Turn that off, or turn on this phone's hotspot, connect the device to it and make a new code."
+    val isolation = "If Arhym still shows the code there, your router may be keeping devices on Wi-Fi apart (AP or client isolation, common on guest networks). Turn that off, or turn on this phone's hotspot, connect the device to it and make a new code."
     return when (reason) {
         PairingSender.Failed.Reason.EXPIRED -> "This code has run out. Make a new one on the TV and scan it again."
         PairingSender.Failed.Reason.EXPIRED_THERE -> "The TV says this code has run out. Make a new one on the TV and scan it again."
@@ -158,8 +158,11 @@ internal fun sendProblem(e: Throwable, status: LanNetworks.Status?, host: String
 
 /** "Discord and Last.fm", for the kinds of sign-in named in [kinds]. */
 private fun names(kinds: Set<String>): String =
-    listOfNotNull("Discord".takeIf { PairingExtras.DISCORD in kinds }, "Last.fm".takeIf { PairingExtras.LASTFM in kinds })
-        .joinToString(" and ")
+    listOfNotNull(
+        "Discord".takeIf { PairingExtras.DISCORD in kinds },
+        "Last.fm".takeIf { PairingExtras.LASTFM in kinds },
+        "Multi-device sync".takeIf { PairingExtras.CONNECT in kinds },
+    ).joinToString(" and ")
 
 /**
  * The phone's other sign-ins a code asked for, each a tick that starts on: nothing more than
@@ -272,7 +275,13 @@ fun ConfirmPairing() {
                     try {
                         val cookie = Innertube.cookie?.takeIf { AccountStore.hasSession(it) }
                         if (cookie == null) { status = "This phone's YouTube Music sign-in isn't complete. Sign out and in again on this phone, then try again."; return@launch }
-                        val extras = choices.extras()
+                        val baseExtras = choices.extras()
+                        val connectSecret = if (PairingExtras.CONNECT in current.take) {
+                            com.opentune.data.connect.Connect.ensureGroup().also {
+                                com.opentune.data.connect.Connect.syncAccount()
+                            }.encoded
+                        } else null
+                        val extras = PairingExtras(baseExtras.discord, baseExtras.lastFm, connectSecret)
                         val announced = discovery.found.value.map { it.host }
                         val took = withContext(Dispatchers.IO) {
                             PairingSender.send(current, cookie, extras.takeUnless { it.isEmpty }, also = announced, sockets = LanNetworks.sockets(context))
@@ -329,11 +338,11 @@ internal fun ConfirmWebShare(
                     SheetButton("Done", onClick = sheet::cancel, tone = SheetTone.Primary, closes = true)
                 }
                 else -> {
-                    Text("Share this phone's sign-ins with the NepTune web player? Approve only if you just scanned the code in your own browser.")
+                    Text("Share this phone's sign-ins with the Arhym web player? Approve only if you just scanned the code in your own browser.")
                     if (choices.offered) Column { ShareChoiceRows(choices, enabled = !sending) }
                     else Text("This phone isn't signed in to anything the web player asked for. Sign in to Discord on this phone first.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
-                        "Sealed so that only the NepTune extension in that browser can open it. The web page and the relays that carry it see none of it.",
+                        "Sealed so that only the Arhym extension in that browser can open it. The web page and the relays that carry it see none of it.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

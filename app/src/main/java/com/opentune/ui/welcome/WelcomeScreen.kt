@@ -138,7 +138,7 @@ import androidx.compose.ui.unit.Dp
 
 /** The welcome's steps, in order. */
 internal enum class WelcomeStep {
-    LANGUAGE, ARTISTS, LOOK, SIGN_IN, COMMUNITY;
+    LANGUAGE, ARTISTS, LOOK, SIGN_IN;
 
     val previous: WelcomeStep? get() = entries.getOrNull(ordinal - 1)
 }
@@ -166,7 +166,8 @@ fun WelcomeScreen(
 ) {
     val ui by AppSettings.ui.collectAsState()
     val context = LocalContext.current
-    var step by rememberSaveable { mutableStateOf(WelcomeStep.LANGUAGE) }
+    val startStep = if (ui.welcome != com.opentune.data.settings.WelcomeState.DUE && !AccountStore.signedIn.value) WelcomeStep.SIGN_IN else WelcomeStep.LANGUAGE
+    var step by rememberSaveable { mutableStateOf(startStep) }
     // The language as the app has it now, and the one being tried out on the first step.
     val phone = remember { WelcomeLanguage.phoneLocale() }
     val kept = remember { AppLanguages.selected(context) }
@@ -261,8 +262,7 @@ fun WelcomeScreen(
             }
             WelcomeStep.ARTISTS -> { follow(); step = WelcomeStep.LOOK }
             WelcomeStep.LOOK -> step = WelcomeStep.SIGN_IN
-            WelcomeStep.SIGN_IN -> if (AccountStore.signedIn.value) step = WelcomeStep.COMMUNITY else signingIn = true
-            WelcomeStep.COMMUNITY -> finish()
+            WelcomeStep.SIGN_IN -> if (AccountStore.signedIn.value) finish() else signingIn = true
         }
     }
 
@@ -271,8 +271,7 @@ fun WelcomeScreen(
             WelcomeStep.LANGUAGE -> next()
             WelcomeStep.ARTISTS -> step = WelcomeStep.LOOK
             WelcomeStep.LOOK -> step = WelcomeStep.SIGN_IN
-            WelcomeStep.SIGN_IN -> step = WelcomeStep.COMMUNITY
-            WelcomeStep.COMMUNITY -> finish()
+            WelcomeStep.SIGN_IN -> finish()
         }
     }
 
@@ -286,9 +285,31 @@ fun WelcomeScreen(
         if (chosen != AppLanguages.selected(context) && WelcomeLanguage.preview(context, chosen, phone)) redraws++
     }
 
-    // The opening animation dives into the welcome, as it would into Home.
-    var opening by remember { mutableStateOf(!com.opentune.ui.components.Opening.played && ui.openingAnimation && !ui.reduceAnimation) }
+    // The opening animation dives into the welcome on every open, as it does into Home.
+    var opening by remember { mutableStateOf(ui.openingAnimation && !ui.reduceAnimation) }
     var dive by remember { mutableFloatStateOf(if (opening) 0f else 1f) }
+    var openEpoch by remember { mutableIntStateOf(0) }
+    var wasStopped by remember { mutableStateOf(false) }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> wasStopped = true
+                androidx.lifecycle.Lifecycle.Event.ON_START -> if (wasStopped) {
+                    wasStopped = false
+                    val latestUi = AppSettings.ui.value
+                    if (latestUi.openingAnimation && !latestUi.reduceAnimation) {
+                        dive = 0f
+                        openEpoch++
+                        opening = true
+                    }
+                }
+                else -> Unit
+            }
+        }
+        lifecycle.lifecycle.addObserver(observer)
+        onDispose { lifecycle.lifecycle.removeObserver(observer) }
+    }
     LaunchedEffect(Unit) { com.opentune.ui.components.Opening.played = true }
 
     // A language tried out but not yet kept is laid out its own way round (Arabic from the right).
@@ -318,7 +339,7 @@ fun WelcomeScreen(
                             step = step,
                             picks = picks,
                             onContinue = ::next,
-                            onNotNow = { step = WelcomeStep.COMMUNITY },
+                            onNotNow = { finish() },
                         )
                     }
                 },
@@ -366,7 +387,6 @@ fun WelcomeScreen(
                             )
                             WelcomeStep.LOOK -> LookStep(picks)
                             WelcomeStep.SIGN_IN -> SignInStep()
-                            WelcomeStep.COMMUNITY -> CommunityStep(ui.reduceAnimation)
                         }
                     }
                 }
@@ -376,14 +396,16 @@ fun WelcomeScreen(
                     // The app's own sign-in page. Its back arrow lands here too; a session moves on.
                     LoginScreen(onDone = {
                         signingIn = false
-                        if (AccountStore.signedIn.value) step = WelcomeStep.COMMUNITY
+                        if (AccountStore.signedIn.value) finish()
                     })
                 }
             }
         }
     }
     if (opening) {
-        com.opentune.ui.components.OpeningReveal(onDive = { dive = it }, onDone = { opening = false; dive = 1f })
+        key(openEpoch) {
+            com.opentune.ui.components.OpeningReveal(onDive = { dive = it }, onDone = { opening = false; dive = 1f })
+        }
     }
 }
 
@@ -404,7 +426,7 @@ private fun BoxScope.WelcomeTopBar(step: WelcomeStep, onBack: () -> Unit, onSkip
         }
         StepDots(step, reduceMotion, Modifier.align(Alignment.Center))
         // The look and the sign-in have their own way on in the bar below.
-        val skippable = step == WelcomeStep.LANGUAGE || step == WelcomeStep.ARTISTS || step == WelcomeStep.COMMUNITY
+        val skippable = step == WelcomeStep.LANGUAGE || step == WelcomeStep.ARTISTS
         AnimatedVisibility(skippable, Modifier.align(Alignment.CenterEnd), enter = fadeIn(), exit = fadeOut()) {
             Surface(
                 onClick = onSkip,
@@ -464,22 +486,26 @@ private fun BoxScope.WelcomeBottomBar(step: WelcomeStep, picks: List<ExploreFeed
                 else -> com.opentune.i18n.Tr.f("Done · {0} artists", picked)
             }
             WelcomeStep.LOOK -> "Continue"
-            WelcomeStep.SIGN_IN -> if (signedIn) "Continue" else "Sign in to YouTube Music"
-            WelcomeStep.COMMUNITY -> "Start listening"
+            WelcomeStep.SIGN_IN -> if (signedIn) "Start listening" else "Sign in to YouTube Music"
         }
+        val haptics = rememberHaptics()
         Button(
-            onClick = onContinue,
+            onClick = { haptics.tick(); onContinue() },
             enabled = step != WelcomeStep.ARTISTS || picked >= MIN_PICKS,
             shape = CircleShape,
             modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth().height(56.dp),
         ) {
             if (step == WelcomeStep.ARTISTS && picked > 0) PickedFaces(picks.takeLast(3).asReversed())
-            Text(label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        if (step == WelcomeStep.SIGN_IN && !signedIn) {
-            TextButton(onClick = onNotNow, modifier = Modifier.padding(top = 4.dp).height(48.dp)) {
-                Text("Not now", style = MaterialTheme.typography.titleMedium)
+            else {
+                val btnIcon = when {
+                    step == WelcomeStep.SIGN_IN && signedIn -> AppIcons.PlayArrow
+                    step == WelcomeStep.SIGN_IN -> AppIcons.Person
+                    else -> AppIcons.ArrowForward
+                }
+                Icon(ImageVector.vectorResource(btnIcon), null, Modifier.size(20.dp).padding(end = 4.dp))
             }
+            Spacer(Modifier.width(6.dp))
+            Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -795,16 +821,17 @@ private fun Label(text: String) {
 
 @Composable
 private fun ChoicePill(label: String, selected: Boolean, onClick: () -> Unit) {
-    val bg by animateColorAsState(if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.surfaceContainerHigh, label = "pillBg")
-    val fg by animateColorAsState(if (selected) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface, label = "pillFg")
+    val haptics = rememberHaptics()
+    val bg by animateColorAsState(if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.surfaceContainerHigh, spring(stiffness = 500f), label = "pillBg")
+    val fg by animateColorAsState(if (selected) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface, spring(stiffness = 500f), label = "pillFg")
     Box(
         Modifier.height(44.dp).clip(CircleShape).background(bg)
-            .clickable(onClick = onClick)
+            .clickable { haptics.tick(); onClick() }
             .semantics { this.selected = selected; role = Role.RadioButton }
             .padding(horizontal = 18.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, style = MaterialTheme.typography.labelLarge, color = fg)
+        Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, color = fg)
     }
 }
 
@@ -829,7 +856,7 @@ internal fun LookPreview(picks: List<ExploreFeed.Artist>, modifier: Modifier = M
         Song(
             videoId = "welcome-preview",
             title = lead?.let { com.opentune.i18n.Tr.f("{0} mix", it.name) } ?: com.opentune.i18n.Tr.t("Your first song"),
-            artist = picks.take(3).joinToString(", ") { it.name }.ifEmpty { "NepTune" },
+            artist = picks.take(3).joinToString(", ") { it.name }.ifEmpty { "Arhym" },
             thumbnailUrl = lead?.thumbnailUrl.artworkAt(240),
         )
     }
@@ -904,29 +931,53 @@ internal fun LookPreview(picks: List<ExploreFeed.Artist>, modifier: Modifier = M
 private fun SignInStep() {
     val signedIn by AccountStore.signedIn.collectAsState()
     val account by AccountStore.account.collectAsState()
+    val scheme = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Spacer(Modifier.height(topInset()))
         StepTitle(
-            "Sign in",
-            if (signedIn) com.opentune.i18n.Tr.f("You're signed in{0}. Your playlists and liked songs are in Library.", account?.name?.let { " as $it" }.orEmpty())
-            else "Sign in to YouTube Music to bring your playlists, liked songs and recommendations. It's optional, and you can do it later in Settings › Account.",
+            if (signedIn) "Welcome to Arhym" else "Sign in to Arhym",
+            if (signedIn) com.opentune.i18n.Tr.f("Signed in{0}. Your Sound, Your Rhythm is ready.", account?.name?.let { " as $it" }.orEmpty())
+            else "Sign in with your YouTube Music account to unlock your personalized dashboard, playlists, liked songs, and recommendations.",
         )
-        Box(Modifier.fillMaxWidth().padding(top = 24.dp), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(132.dp).clip(CircleShape).glass(CircleShape), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().padding(top = 16.dp), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.size(124.dp)
+                    .clip(CircleShape)
+                    .background(scheme.primaryContainer.copy(alpha = 0.55f))
+                    .border(2.dp, scheme.primary.copy(alpha = 0.35f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
                 val photo = account?.thumbnailUrl
-                if (signedIn && photo != null) Artwork(photo, Modifier.size(132.dp), CircleShape)
-                else Icon(ImageVector.vectorResource(AppIcons.AccountCircle), null, Modifier.size(72.dp), tint = MaterialTheme.colorScheme.primary)
+                if (signedIn && photo != null) Artwork(photo, Modifier.size(124.dp), CircleShape)
+                else androidx.compose.foundation.Image(
+                    androidx.compose.ui.res.painterResource(com.opentune.R.drawable.ic_launcher_foreground),
+                    contentDescription = "Arhym",
+                    colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(scheme.onPrimaryContainer),
+                    modifier = Modifier.size(96.dp),
+                )
             }
         }
-        Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             listOf(
-                "Your YouTube Music playlists and likes in Library",
-                "Home's recommendations from your account",
-                "Your sign-in stays on this phone; the password goes only to Google",
-            ).forEach { line ->
-                Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Icon(ImageVector.vectorResource(AppIcons.Check), null, Modifier.size(20.dp).padding(top = 2.dp), tint = MaterialTheme.colorScheme.primary)
-                    Text(line, style = MaterialTheme.typography.bodyLarge)
+                AppIcons.LibraryMusic to "Your playlists, liked songs, and library synced",
+                AppIcons.GraphicEq to "Spotify & YouTube discovery with lossless-ready audio",
+                AppIcons.Lock to "Your sign-in stays private on this device",
+            ).forEach { (iconRes, line) ->
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clip(AppShapes.large)
+                        .background(scheme.surfaceContainerHigh.copy(alpha = 0.72f))
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Box(
+                        Modifier.size(36.dp).clip(CircleShape).background(scheme.primaryContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(ImageVector.vectorResource(iconRes), null, Modifier.size(18.dp), tint = scheme.onPrimaryContainer)
+                    }
+                    Text(line, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface, modifier = Modifier.weight(1f))
                 }
             }
         }

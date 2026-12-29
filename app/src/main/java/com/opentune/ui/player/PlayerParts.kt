@@ -44,6 +44,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -849,8 +850,8 @@ fun ArtworkPane(
 ) {
     val coverShown by animateFloatAsState(if (canvasShowing) 0f else 1f, tween(450), label = "coverOverCanvas")
     val scale by animateFloatAsState(
-        if (isPlaying) 1f else 0.86f,
-        spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessLow),
+        if (isPlaying) 1f else 0.93f,
+        spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessLow),
         label = "artScale",
     )
     // The opening cover morph lands on this cover; tell it where and how big.
@@ -911,7 +912,18 @@ fun ArtworkPane(
                             clip = true
                             // Hidden under the morphing cover while it grows in or shrinks away.
                             alpha = if (com.opentune.ui.components.PlayerMorph.coverAway) 0f else 1f
-                        },
+                        }
+                        .border(
+                            1.dp,
+                            Brush.linearGradient(
+                                listOf(
+                                    Color.White.copy(alpha = 0.34f),
+                                    Color.White.copy(alpha = 0.08f),
+                                    Color.White.copy(alpha = 0.22f),
+                                ),
+                            ),
+                            androidx.compose.foundation.shape.RoundedCornerShape(corner),
+                        ),
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(corner),
                     imageModifier = Modifier.livingArt(isPlaying, moving, artworkMotion),
                 ) {
@@ -1695,9 +1707,11 @@ fun MiniPlayer(
         Box(modifier.background(replicaFace).clearAndSetSemantics { }) { MiniRow(song, isPlaying, isBuffering, hasNext, progress, accent, track, null, null, landing) }
         return
     }
+    val graphite = com.opentune.ui.theme.LocalGraphiteTheme.current
+    val velvet = com.opentune.ui.theme.LocalVelvetTheme.current
     Surface(
         onClick = onClick,
-        shape = shape,
+        shape = if (graphite || velvet) RoundedCornerShape(18.dp) else shape,
         color = Color.Transparent,
         modifier = modifier
             .then(with(com.opentune.ui.components.PlayerMorph) { Modifier.miniBarLanding(round = false).miniUnderCard() })
@@ -1706,7 +1720,41 @@ fun MiniPlayer(
                 translationY = offsetY.value
                 alpha = 1f - (offsetY.value / (dismissThreshold * 2.2f)).coerceIn(0f, 0.8f)
             }
-            .glass(shape, tint, swell = false)
+            .then(
+                when {
+                    velvet -> with(com.opentune.ui.theme.VelvetColors) {
+                        Modifier.clip(RoundedCornerShape(18.dp))
+                            .background(
+                                androidx.compose.ui.graphics.Brush.verticalGradient(
+                                    listOf(Color(0xFF610B10), Color(0xFF450609)),
+                                )
+                            )
+                            .border(
+                                1.dp,
+                                androidx.compose.ui.graphics.Brush.verticalGradient(
+                                    listOf(HighlightTop, Color.Black.copy(alpha = 0.45f)),
+                                ),
+                                RoundedCornerShape(18.dp),
+                            )
+                    }
+                    graphite -> with(com.opentune.ui.theme.GraphiteColors) {
+                        Modifier.clip(RoundedCornerShape(18.dp))
+                            .background(
+                                androidx.compose.ui.graphics.Brush.verticalGradient(
+                                    listOf(Color(0xFF2D2E33), Color(0xFF202125)),
+                                )
+                            )
+                            .border(
+                                1.dp,
+                                androidx.compose.ui.graphics.Brush.verticalGradient(
+                                    listOf(HighlightTop, Color.Black.copy(alpha = 0.45f)),
+                                ),
+                                RoundedCornerShape(18.dp),
+                            )
+                    }
+                    else -> Modifier.glass(shape, tint, swell = false)
+                }
+            )
             .tipAnchor(miniTip)
             .pullToOpen(round = false, onOpen = onClick)
             .pointerInput(Unit) {

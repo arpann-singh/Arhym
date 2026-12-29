@@ -36,7 +36,7 @@ internal val MAIN_PAGE_ONLY = setOf("Audio sources")
 /** A short line under a subsection's card, saying what it's for. */
 internal val GROUP_NOTES = mapOf(
     "YouTube Music" to "A Google account can have Personal and Brand profiles. Each has its own library, likes and history.",
-    "Connected services" to "Each one is optional. Spotify brings over your playlists; songs still play through NepTune's own sources.",
+    "Connected services" to "Each one is optional. Spotify brings over your playlists; songs still play through Arhym's own sources.",
 )
 
 /**
@@ -49,10 +49,10 @@ internal val GROUP_NOTES = mapOf(
  */
 internal val SETTINGS_CATEGORIES = listOf(
     SettingsCategory(
-        "account", "Account & integrations", "YouTube Music, Spotify, Telegram, scrobbling, Discord and your other devices", AppIcons.Person,
+        "account", "Account & integrations", "YouTube Music, Spotify, Telegram, scrobbling and your other devices", AppIcons.Person,
         listOf(
             "YouTube Music" to listOf("YouTube Music account", "Listen as", "Add another account", "Sign out"),
-            "Connected services" to listOf("Spotify account", "Spotify", "Show on Discord", "Last.fm scrobbling", "ListenBrainz", "Music server", "Telegram"),
+            "Connected services" to listOf("Spotify account", "Spotify", "Last.fm scrobbling", "ListenBrainz", "Music server", "Telegram"),
             "Import data" to listOf("Amazon Music"),
             "Other devices" to listOf("Your devices", "Link a device"),
             "Links" to listOf("Open YouTube Music links"),
@@ -72,7 +72,7 @@ internal val SETTINGS_CATEGORIES = listOf(
         "playback", "Playback", "Automix and crossfade, loading ahead, autoplay, headphones and music videos", AppIcons.PlayCircle,
         listOf(
             "Between songs" to listOf("Automix", "Automix performance", "Automix length", "Tempo match", "Always mix", "Crossfade", "Keep albums gapless", "Fade on pause and skip", "Fade length", "Skip silence"),
-            "Loading ahead" to listOf("Data saver", "Preload upcoming songs", "Preload whole lossless songs", "Boost preloading on Wi-Fi"),
+            "Loading ahead" to listOf("Fast playback start", "Data saver", "Preload upcoming songs", "Preload whole lossless songs", "Boost preloading on Wi-Fi"),
             "Autoplay and suggestions" to listOf("Autoplay", "Recommendations", "Smart shuffle", "Songs, not music videos", "Don't repeat songs in current session"),
             "Headphones and background" to listOf("Resume when headphones connect", "Resume after other apps", "Pause at zero volume", "Background playback", "Stop music on close from recents"),
             "Music videos" to listOf("Video mode", "Grow video while playing", "Video takes the screen", "Lyrics line stays", "Video quality on Wi-Fi", "Video quality on mobile data", "SponsorBlock", "SponsorBlock categories"),
@@ -84,7 +84,7 @@ internal val SETTINGS_CATEGORIES = listOf(
         listOf(
             "Display" to listOf("Synced lyrics", "Lyrics text size", "Lyrics alignment"),
             "Effects" to listOf("Lyrics animation", "Glow on the sung line", "Blur unfocused lyrics"),
-            "Lyrics page" to listOf("Lyrics take the screen", "Keep the screen on for lyrics", "Hide the navigation bar on the lyrics page", "Hide the status bar on the lyrics page"),
+            "Lyrics page" to listOf("Floating lyrics utility pills", "Lyrics take the screen", "Keep the screen on for lyrics", "Hide the navigation bar on the lyrics page", "Hide the status bar on the lyrics page"),
             "Outside the app" to listOf("Lyrics on widgets", "Floating lyrics"),
             "Sources" to listOf("Lyrics sources"),
         ),
@@ -92,7 +92,7 @@ internal val SETTINGS_CATEGORIES = listOf(
     SettingsCategory(
         "look", "Appearance", "Theme, colour, page layout, glass, language and icon", AppIcons.Palette,
         listOf(
-            "Theme" to listOf("Theme", "Material look", "Pure black", "Fonts & readability"),
+            "Theme" to listOf("Theme", "Graphite Classic", "Velvet Arc", "Material look", "Pure black", "Fonts & readability"),
             "Colour" to listOf("Color from artwork", "Material You", "Accent color", "Palette style", "Mini player takes the cover's colour"),
             "Pages" to listOf(
                 "Page layout", "Page buttons", "Full-screen playlist covers", "Playlist page background", "Liked Music cover",
@@ -109,7 +109,7 @@ internal val SETTINGS_CATEGORIES = listOf(
             "Cover art" to listOf("Full-screen cover art", "Match background to cover", "Cover corners", "Glow under the cover", "Song change", "Album covers"),
             "Animated covers and Canvas" to listOf("Animated covers", "Moving cover art", "Animated covers on Wi-Fi only", "Moving covers on Home"),
             "Seek bar" to listOf("Wavy seek bar", "Seek bar waveform", "Lyric preview while seeking", "Seek bar thickness", "Seek bar handle", "Seek bar colour", "Seek bar time", "Song part marks"),
-            "On the player" to listOf("Lyrics preview", "Audio quality label", "Audio details page", "Comments button", "Skip to chorus", "Like button colour", "Double-tap to skip 10 seconds", "Show stats for nerds"),
+            "On the player" to listOf("Frosted track info capsule", "Circular frosted transport controls", "Floating player header pills", "Lyrics preview", "Audio quality label", "Audio details page", "Comments button", "Skip to chorus", "Like button colour", "Double-tap to skip 10 seconds", "Show stats for nerds"),
             "Hide from the player" to listOf("Hide volume bar", "Hide device volume bar", "Hide song status", "Hide output device"),
         ),
     ),
@@ -125,7 +125,7 @@ internal val SETTINGS_CATEGORIES = listOf(
     SettingsCategory(
         "library", "Home and Library", "Tabs, Home, Library, new releases and what's hidden", AppIcons.LibraryMusic,
         listOf(
-            "Home and tabs" to listOf("Speed dial", "Streaks on Home", "Daylist on Home", "Podcasts", "Radio tab", "Wide-screen layout"),
+            "Home and tabs" to listOf("Accent section dividers", "Speed dial", "Streaks on Home", "Daylist on Home", "Podcasts", "Radio tab", "Wide-screen layout"),
             "Library" to listOf("Playlists in Library", "Import a playlist", "Swipe songs to queue them"),
             "New releases" to listOf("New-release alerts", "Followed artists"),
             "What's hidden" to listOf("Hide explicit content", "Hidden songs and artists"),
@@ -140,7 +140,7 @@ internal val SETTINGS_CATEGORIES = listOf(
             ),
             "Smart downloads" to listOf("Smart downloads", "Keep today's mixes offline", "Smart download limit", "Smart download battery"),
             "Music on this phone" to listOf("Local music folder", "Filter non-music audio"),
-            "Space used" to listOf("Song cache limit", "Clear song cache", "Cache playlists", "Clear playlist cache", "Clear image cache", "Delete downloaded updates"),
+            "Space used" to listOf("Song cache limit", "Clear song cache", "Cache playlists", "Clear playlist cache", "Clear image cache"),
             "Backup" to listOf("Export data", "Import data"),
         ),
     ),
@@ -153,16 +153,9 @@ internal val SETTINGS_CATEGORIES = listOf(
         ),
     ),
     SettingsCategory(
-        "updates", "Updates", "What's new and checking for new versions", AppIcons.Update,
+        "about", "About", "Arhym, help and privacy", AppIcons.Info,
         listOf(
-            "Updates" to listOf("What's new", "Check for updates", "Check for updates automatically"),
-        ),
-    ),
-    SettingsCategory(
-        "about", "About", "Source code, community, help and privacy", AppIcons.Info,
-        listOf(
-            "Developers" to listOf("justshivv", "aerluc"),
-            "Community" to listOf("NepTune community", "Contributors", "Source code", "Star on GitHub", "Support NepTune"),
+            "Arhym" to listOf("About Arhym"),
             "Help" to listOf("Show the welcome again", "Export diagnostics"),
             "Privacy" to listOf("Count this phone in usage numbers"),
         ),
@@ -175,7 +168,7 @@ internal val SETTINGS_HOME = listOf(
     "Listening" to listOf("audio", "playback", "lyrics"),
     "Look and feel" to listOf("look", "player", "motion"),
     "Your music" to listOf("library", "data"),
-    "App" to listOf("updates", "about"),
+    "App" to listOf("about"),
 )
 
 /** For a setting no category names: the page its old section belongs on. */

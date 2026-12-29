@@ -89,6 +89,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -113,11 +114,13 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toSize
@@ -139,11 +142,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** How wide the sidebar is (folded to a rail of icons on a narrow window, or by hand), and the column on the right. */
-internal val SIDEBAR_WIDTH = 244.dp
-internal val SIDEBAR_FOLDED = 64.dp
+internal val SIDEBAR_WIDTH = 266.dp
+internal val SIDEBAR_FOLDED = 74.dp
 internal val PANEL_WIDTH = 320.dp
-/** How tall the player bar across the top of the page is, under the window's own title bar. */
-internal val TOP_BAR_HEIGHT = 60.dp
+/** How tall the compact floating header bar across the top of the content area is. */
+internal val TOP_BAR_HEIGHT = 54.dp
 
 /** How tall the sidebar's head is where it stands in for the window's title bar. */
 private val CAPTION_HEIGHT = 38.dp
@@ -184,7 +187,7 @@ private class ChromePillTrack {
 
 /**
  * Down the left, full height, on a translucent panel (Windows' Mica where it's on, else the
- * cover-tinted backdrop through a frosted tint): NepTune's mark, the search field (what's typed
+ * cover-tinted backdrop through a frosted tint): Arhym's mark, the search field (what's typed
  * there drives the Search page), then Home, Explore, Library and Search; under "Your music",
  * History, Liked songs, your playlists' page and Listen together; under "Playlists", every
  * playlist in a list that scrolls on its own. Settings is pinned at the foot beside the button
@@ -203,131 +206,475 @@ internal fun Sidebar(
     fold: Float,
     haze: HazeState?,
     onFold: () -> Unit,
+    song: Song? = null,
+    queue: List<Song> = emptyList(),
+    index: Int = -1,
+    onOpenPlayer: () -> Unit = {},
+    accountOpen: Boolean = false,
+    onAccount: () -> Unit = {},
     query: String = "",
     onQuery: (String) -> Unit = {},
     onSearch: () -> Unit = {},
     onPick: (Any) -> Unit,
 ) {
-    // Every playlist, as the Library lists them: yours, then the account's on YouTube Music.
-    val local by Library.playlists.collectAsState()
-    val account by AccountLibrary.state.collectAsState()
-    val playlists = remember(local, account.playlists) { libraryPlaylists(local, account.playlists) }
+    val accountState by AccountStore.account.collectAsState()
+    val signedIn by AccountStore.signedIn.collectAsState()
+    val playing by Player.playing.collectAsState()
+    val loading by Player.loading.collectAsState()
+    val progress = song?.let { rememberProgress(it) }
+    val connectView by DesktopConnect.view.collectAsState()
+    val roomState by com.opentune.data.together.Together.room.collectAsState()
     val ui by AppSettings.ui.collectAsState()
-    // The names come back once the sidebar has mostly opened, and go at once when it folds.
+    val accent = railAccent()
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+
     val names by animateFloatAsState(
         if (folded) 0f else 1f,
-        when { ui.reduceAnimation -> snap(); folded -> tween(100); else -> tween(180, delayMillis = 120, easing = Timing.EaseOut) },
+        when { ui.reduceAnimation -> snap(); folded -> tween(100); else -> tween(180, delayMillis = 100, easing = Timing.EaseOut) },
         label = "side names",
     )
     val drawn = lerp(SIDEBAR_WIDTH, SIDEBAR_FOLDED, fold)
-    val sideEdge = Ink.hairline
+    val outerPad = 12.dp
+    val cardShape = RoundedCornerShape(24.dp)
+    val borderBrush = Brush.verticalGradient(
+        listOf(
+            accent.copy(alpha = if (dark) 0.44f else 0.35f),
+            accent.copy(alpha = if (dark) 0.14f else 0.12f),
+            accent.copy(alpha = if (dark) 0.32f else 0.24f),
+        ),
+    )
+    val cardFill = if (dark) Color(0xD8111513) else MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.90f)
     val track = remember { ChromePillTrack() }
-    val field = remember { FocusRequester() }
-    // "/" or Ctrl F: the cursor goes into the field at the top, while it's there to take it.
-    val asked by Shortcuts.searchFocus.collectAsState()
-    LaunchedEffect(asked) { if (asked > 0 && !folded) runCatching { field.requestFocus() } }
-    val row = @Composable { icon: ImageVector, label: String, key: Any ->
-        ChromeNavRow(icon, label, key, selected == key, folded, names, track) {
-            onPick(key)
-            if (key == Tab.SEARCH && !folded) runCatching { field.requestFocus() }
-        }
+
+    val navRow = @Composable { icon: ImageVector, label: String, key: Any, badge: Boolean ->
+        GlassSidebarNavRow(
+            icon = icon,
+            label = label,
+            key = key,
+            selected = selected == key,
+            folded = folded,
+            names = names,
+            accent = accent,
+            badge = badge,
+            onClick = { onPick(key) },
+        )
     }
-    Box(Modifier.width(if (folded) SIDEBAR_FOLDED else SIDEBAR_WIDTH).fillMaxHeight()) {
+
+    Box(
+        Modifier
+            .width(drawn + outerPad)
+            .fillMaxHeight()
+            .padding(start = outerPad, top = outerPad, bottom = outerPad),
+    ) {
         Box(
-            // Drawn at its easing width, which can run past the room it has while it folds; the page
-            // slides along beside it rather than being laid out again on every frame. No line where it
-            // meets the page: its own slightly deeper tone is the edge.
-            Modifier.wrapContentWidth(Alignment.Start, unbounded = true).width(drawn).fillMaxHeight()
-                .chromeSidebarSurface(haze)
-                // A hairline where the panel meets the page, as a Mac's sidebar has.
-                .drawBehind { drawRect(sideEdge, Offset(size.width - 1.dp.toPx(), 0f), Size(1.dp.toPx(), size.height)) }
+            Modifier
+                .fillMaxSize()
+                .clip(cardShape)
+                .background(cardFill)
+                .drawBehind {
+                    drawRect(
+                        Brush.radialGradient(
+                            colors = listOf(accent.copy(alpha = if (dark) 0.16f else 0.10f), Color.Transparent),
+                            center = Offset(size.width * 0.72f, size.height * 0.14f),
+                            radius = size.width * 1.15f,
+                        ),
+                    )
+                }
+                .border(1.dp, borderBrush, cardShape)
                 .onGloballyPositioned { track.origin = it.positionInWindow() }
                 .semantics { contentDescription = "Main" },
         ) {
-            ChromePill(track, selected, ui.reduceAnimation)
-            Column(Modifier.fillMaxSize().padding(top = DesktopWindow.topInset)) {
-                // Where the app draws the window's title bar, the sidebar's head is it: the window's
-                // buttons, and room to take hold of the window by.
+            Column(Modifier.fillMaxSize().padding(vertical = 12.dp)) {
+                // Window controls + drag area
                 if (DesktopWindow.drawsFrame) {
-                    Box(Modifier.fillMaxWidth().height(CAPTION_HEIGHT)) {
+                    Box(Modifier.fillMaxWidth().height(30.dp)) {
                         Box(Modifier.matchParentSize().windowDrag())
-                        WindowButtons(Modifier.align(if (folded) Alignment.Center else Alignment.CenterStart).padding(start = if (folded) 0.dp else 16.dp))
+                        WindowButtons(
+                            Modifier
+                                .align(if (folded) Alignment.Center else Alignment.CenterStart)
+                                .padding(start = if (folded) 0.dp else 16.dp),
+                        )
                     }
                 } else {
-                    Box(Modifier.fillMaxWidth().height(12.dp).windowDrag())
+                    Box(Modifier.fillMaxWidth().height(8.dp).windowDrag())
                 }
-                // NepTune's mark and name, which go Home; folded, the mark alone in the middle of the rail.
-                ChromeWordmark(folded, fold, names) { onPick(Tab.HOME) }
-                ChromeSearchField(
-                    query, onQuery, onSearch, folded, fold, names, field,
-                    Modifier.padding(horizontal = CHROME_SIDE_INSET),
-                    onOpen = { onPick(Tab.SEARCH) },
-                )
-                Spacer(Modifier.height(12.dp))
-                Column(Modifier.padding(horizontal = CHROME_SIDE_INSET).selectableGroup(), verticalArrangement = Arrangement.spacedBy(CHROME_ROW_GAP)) {
-                    row(Glyph.Home, "Home", Tab.HOME)
-                    row(Glyph.Grid, "Explore", Tab.NEW)
-                    row(Glyph.Library, "Library", Tab.LIBRARY)
-                    row(Glyph.Search, "Search", Tab.SEARCH)
-                }
-                ChromeGroupLabel("Your music", names, fold)
-                Column(Modifier.padding(horizontal = CHROME_SIDE_INSET).selectableGroup(), verticalArrangement = Arrangement.spacedBy(CHROME_ROW_GAP)) {
-                    row(Glyph.History, "History", Shelf.RECENT)
-                    row(Glyph.Heart, "Liked songs", Shelf.LIKED)
-                    row(if (playlists.isEmpty()) Glyph.Add else Glyph.PlayList, if (playlists.isEmpty()) "New playlist" else "Playlists", Shelf.PLAYLISTS)
-                    row(Glyph.People, "Listen together", Tab.TOGETHER)
-                }
-                if (playlists.isNotEmpty()) ChromeGroupLabel("Playlists", names, fold, Modifier.graphicsLayer { alpha = 1f - fold })
-                // Each playlist has the same glyph, so the folded rail leaves them out.
-                LazyColumn(
-                    Modifier.weight(1f).fillMaxWidth().selectableGroup().onGloballyPositioned { track.list = it.boundsInWindow() },
-                    contentPadding = PaddingValues(horizontal = CHROME_SIDE_INSET, vertical = 2.dp),
+
+                // Brand Header: Arhym logo + wordmark + collapse toggle
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .padding(horizontal = if (folded) 12.dp else 18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = if (folded) Arrangement.Center else Arrangement.SpaceBetween,
                 ) {
-                    items(playlists, key = { it.key }) { p ->
-                        if (fold < 1f) Box(
-                            Modifier.fillMaxWidth().height(lerp(CHROME_ROW + CHROME_ROW_GAP, 0.dp, fold)).clipToBounds().graphicsLayer { alpha = 1f - fold },
-                        ) {
-                            ChromeNavRow(
-                                Glyph.Queue, p.title, p.key, selected == p.key, folded, names, track, iconSize = 16.dp,
-                            ) {
-                                when (p) {
-                                    is LibPlaylist.Local -> onPick(p.key)
-                                    // The account's opens as its page on YouTube Music.
-                                    is LibPlaylist.OnAccount -> onPick(p.item)
-                                }
-                            }
-                        }
-                    }
-                }
-                // Settings, always in reach, and the button that folds the sidebar.
-                if (!folded) {
                     Row(
-                        Modifier.fillMaxWidth()
-                            .drawBehind { drawRect(sideEdge, Offset(CHROME_SIDE_INSET.toPx(), 0f), Size(size.width - CHROME_SIDE_INSET.toPx() * 2, 1.dp.toPx())) }
-                            .padding(horizontal = CHROME_SIDE_INSET, vertical = 8.dp),
+                        Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { onPick(Tab.HOME) }
+                            .padding(vertical = 4.dp, horizontal = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(Modifier.weight(1f)) { row(Glyph.Settings, "Settings", Tab.SETTINGS) }
-                        Spacer(Modifier.width(4.dp))
-                        ChromeTip("Collapse sidebar") {
-                            HoverIcon(
-                                Glyph.SidebarClose, "Collapse sidebar", size = CHROME_ROW, iconSize = 17.dp, shape = RoundedCornerShape(CHROME_ROW_RADIUS),
-                                modifier = Modifier.graphicsLayer { alpha = names }, onClick = onFold,
+                        Box(
+                            Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(accent)
+                                .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            LogoMark(18.dp, inkOn(accent))
+                        }
+                        if (!folded) {
+                            Text(
+                                "Arhym",
+                                maxLines = 1,
+                                softWrap = false,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                style = Type.title2.copy(fontWeight = FontWeight.Bold),
+                                modifier = Modifier.padding(start = 10.dp).graphicsLayer { alpha = names },
                             )
                         }
                     }
-                } else {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = CHROME_SIDE_INSET, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(CHROME_ROW_GAP)) {
-                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            ChromeTip("Expand sidebar") {
-                                HoverIcon(Glyph.SidebarOpen, "Expand sidebar", size = CHROME_ROW, iconSize = 17.dp, shape = RoundedCornerShape(CHROME_ROW_RADIUS), onClick = onFold)
-                            }
+                    if (!folded) {
+                        ChromeTip("Collapse sidebar") {
+                            HoverIcon(
+                                Glyph.SidebarClose,
+                                "Collapse sidebar",
+                                size = 30.dp,
+                                iconSize = 16.dp,
+                                shape = CircleShape,
+                                modifier = Modifier.graphicsLayer { alpha = names },
+                                onClick = onFold,
+                            )
                         }
-                        row(Glyph.Settings, "Settings", Tab.SETTINGS)
+                    }
+                }
+
+                if (folded) {
+                    Box(Modifier.fillMaxWidth().padding(bottom = 6.dp), contentAlignment = Alignment.Center) {
+                        ChromeTip("Expand sidebar") {
+                            HoverIcon(Glyph.SidebarOpen, "Expand sidebar", size = 30.dp, iconSize = 15.dp, shape = CircleShape, onClick = onFold)
+                        }
+                    }
+                } else {
+                    // Subtle hairline separator
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 6.dp)
+                            .height(1.dp)
+                            .background(Color.White.copy(alpha = if (dark) 0.08f else 0.12f)),
+                    )
+                    Text(
+                        "MENU",
+                        color = Ink.secondary,
+                        style = Type.caption.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 1.6.sp),
+                        modifier = Modifier.padding(start = 22.dp, top = 6.dp, bottom = 6.dp).graphicsLayer { alpha = names },
+                    )
+                }
+
+                // Primary Navigation
+                Column(
+                    Modifier.fillMaxWidth().selectableGroup(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    navRow(Glyph.Home, "Home", Tab.HOME, false)
+                    navRow(Glyph.Search, "Search", Tab.SEARCH, false)
+                    navRow(Glyph.Grid, "Explore", Tab.NEW, false)
+                    navRow(Glyph.Library, "Library", Tab.LIBRARY, false)
+                    navRow(Glyph.People, "Listen together", Tab.TOGETHER, roomState != null || connectView?.controlling != null)
+                    navRow(Glyph.Settings, "Settings", Tab.SETTINGS, false)
+                }
+
+                // Quick Library Shortcuts (History, Liked, Playlists) when expanded
+                if (!folded) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                            .graphicsLayer { alpha = names },
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        QuickShelfChip("History", selected == Shelf.RECENT) { onPick(Shelf.RECENT) }
+                        QuickShelfChip("Liked", selected == Shelf.LIKED) { onPick(Shelf.LIKED) }
+                        QuickShelfChip("Playlists", selected == Shelf.PLAYLISTS) { onPick(Shelf.PLAYLISTS) }
+                    }
+                }
+
+                Spacer(Modifier.weight(1f))
+
+                // Embedded Mini Now-Playing Deck (Expanded) vs Compact Controls (Folded)
+                if (!folded) {
+                    val prevSong = queue.getOrNull(index - 1)
+                    val nextSong = queue.getOrNull(index + 1)
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 6.dp)
+                            .graphicsLayer { alpha = names },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        if (song != null) {
+                            // Stacked / fanned artwork cards
+                            Box(
+                                Modifier
+                                    .height(78.dp)
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable(onClick = onOpenPlayer),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (prevSong != null) {
+                                    Box(
+                                        Modifier
+                                            .size(56.dp)
+                                            .offset(x = (-22).dp)
+                                            .graphicsLayer { rotationZ = -9f; alpha = 0.55f }
+                                            .clip(RoundedCornerShape(12.dp)),
+                                    ) { Cover(prevSong.thumbnailUrl, 56.dp, RoundedCornerShape(12.dp)) }
+                                }
+                                if (nextSong != null) {
+                                    Box(
+                                        Modifier
+                                            .size(56.dp)
+                                            .offset(x = 22.dp)
+                                            .graphicsLayer { rotationZ = 9f; alpha = 0.55f }
+                                            .clip(RoundedCornerShape(12.dp)),
+                                    ) { Cover(nextSong.thumbnailUrl, 56.dp, RoundedCornerShape(12.dp)) }
+                                }
+                                Box(
+                                    Modifier
+                                        .size(68.dp)
+                                        .shadow(10.dp, RoundedCornerShape(14.dp))
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(14.dp)),
+                                ) { Cover(song.thumbnailUrl, 68.dp, RoundedCornerShape(14.dp)) }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                "${song.artist} · ${song.title}",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                style = Type.caption.copy(fontWeight = FontWeight.Medium),
+                                modifier = Modifier.clickable(onClick = onOpenPlayer),
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            if (progress != null) SeekLine(progress, Modifier.fillMaxWidth())
+                            Spacer(Modifier.height(6.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                HoverIcon(Glyph.Previous, "Previous", size = 30.dp, iconSize = 18.dp) {
+                                    if (!DesktopConnect.intercept("previous")) Player.previous()
+                                }
+                                ChromePlayButton(playing, loading, true) {
+                                    val action = if (playing) "pause" else "play"
+                                    if (!DesktopConnect.intercept(action)) Player.toggle()
+                                }
+                                HoverIcon(Glyph.Next, "Next", size = 30.dp, iconSize = 18.dp) {
+                                    if (!DesktopConnect.intercept("next")) Player.next()
+                                }
+                            }
+                        } else {
+                            Text(
+                                "Your Sound, Your Rhythm",
+                                color = Ink.secondary,
+                                style = Type.caption,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+
+                    // Bottom Account Footer
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 6.dp)
+                            .height(1.dp)
+                            .background(Color.White.copy(alpha = if (dark) 0.08f else 0.12f)),
+                    )
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 4.dp)
+                            .onGloballyPositioned { ChromeAnchor.avatar = Rect(it.positionInWindow(), it.size.toSize()) }
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(onClick = onAccount)
+                            .padding(horizontal = 6.dp, vertical = 6.dp)
+                            .graphicsLayer { alpha = names },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .border(1.5.dp, accent.copy(alpha = 0.7f), CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            ChromeAccountPicture(accountState?.thumbnailUrl, accountState?.name, 30.dp)
+                        }
+                        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                            Text(
+                                accountState?.name ?: if (signedIn) "Account" else "Sign in",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                style = Type.bodyEmph,
+                            )
+                            Text(
+                                if (signedIn) "Arhym Account" else "Tap to connect",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = Ink.secondary,
+                                style = Type.caption,
+                            )
+                        }
+                        Icon(
+                            Glyph.ChevronRight,
+                            contentDescription = "Account menu",
+                            tint = Ink.secondary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                } else {
+                    // Collapsed Rail Bottom: Play/Pause + Output/Connect + Avatar
+                    Column(
+                        Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        ChromePlayButton(playing, loading, song != null) {
+                            val action = if (playing) "pause" else "play"
+                            if (!DesktopConnect.intercept(action)) Player.toggle()
+                        }
+                        ChromeOutputButton()
+                        ChromeAvatar(accountOpen, onAccount)
                     }
                 }
             }
         }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun GlassSidebarNavRow(
+    icon: ImageVector,
+    label: String,
+    key: Any,
+    selected: Boolean,
+    folded: Boolean,
+    names: Float,
+    accent: Color,
+    badge: Boolean,
+    onClick: () -> Unit,
+) {
+    val hover = remember { MutableInteractionSource() }
+    val hovered by hover.collectIsHoveredAsState()
+    val ink by animateColorAsState(
+        when {
+            selected -> Color.White
+            hovered -> MaterialTheme.colorScheme.onSurface
+            else -> ChromeInk.idle()
+        },
+        tween(Timing.HOVER),
+        label = "glass nav ink",
+    )
+    val rowShape = RoundedCornerShape(12.dp)
+    val body = @Composable {
+        Box(Modifier.fillMaxWidth().height(40.dp)) {
+            // Glowing left-edge active indicator bar
+            if (selected) {
+                Box(
+                    Modifier
+                        .align(Alignment.CenterStart)
+                        .width(3.5.dp)
+                        .height(22.dp)
+                        .clip(CircleShape)
+                        .background(Color.White),
+                )
+            }
+            Row(
+                Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = if (folded) 12.dp else 14.dp)
+                    .clip(rowShape)
+                    .background(
+                        when {
+                            selected -> Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.14f), Color.Transparent))
+                            hovered -> Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.06f), Color.Transparent))
+                            else -> Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+                        },
+                    )
+                    .hoverable(hover)
+                    .selectable(selected, interactionSource = hover, indication = FocusRing(rowShape), role = Role.Tab, onClick = onClick)
+                    .padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = if (folded) Arrangement.Center else Arrangement.Start,
+            ) {
+                Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
+                    Icon(icon, null, tint = if (selected) accent else ink, modifier = Modifier.size(18.dp))
+                    if (badge && folded) {
+                        Box(Modifier.align(Alignment.TopEnd).size(6.dp).clip(CircleShape).background(Color.White))
+                    }
+                }
+                if (!folded) {
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        label,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        color = ink,
+                        style = if (selected) Type.bodyEmph else Type.body,
+                        modifier = Modifier.weight(1f).graphicsLayer { alpha = names },
+                    )
+                    if (badge) {
+                        Box(Modifier.size(7.dp).clip(CircleShape).background(Color.White))
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    if (selected) {
+                        Icon(
+                            Glyph.ChevronRight,
+                            null,
+                            tint = Color.White.copy(alpha = 0.85f),
+                            modifier = Modifier.size(15.dp).graphicsLayer { alpha = names },
+                        )
+                    }
+                }
+            }
+        }
+    }
+    if (!folded) body() else TooltipArea(
+        tooltip = { Tooltip(label) },
+        delayMillis = 350,
+        tooltipPlacement = TooltipPlacement.ComponentRect(Alignment.CenterEnd, Alignment.CenterEnd, DpOffset(8.dp, 0.dp)),
+    ) { body() }
+}
+
+@Composable
+private fun QuickShelfChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val accent = railAccent()
+    Box(
+        Modifier
+            .clip(CircleShape)
+            .background(if (selected) accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f))
+            .border(
+                1.dp,
+                if (selected) accent.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.08f),
+                CircleShape,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+    ) {
+        Text(
+            label,
+            color = if (selected) Color.White else Ink.secondary,
+            style = Type.caption.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
+        )
     }
 }
 
@@ -350,7 +697,7 @@ private fun ChromeGroupLabel(label: String, names: Float, fold: Float, modifier:
     }
 }
 
-/** NepTune's mark and name at the top of the sidebar; it goes Home. Folded, the mark alone, centred in the rail. */
+/** Arhym's mark and name at the top of the sidebar; it goes Home. Folded, the mark alone, centred in the rail. */
 @Composable
 private fun ChromeWordmark(folded: Boolean, fold: Float, names: Float, onHome: () -> Unit) {
     val hover = remember { MutableInteractionSource() }
@@ -359,7 +706,7 @@ private fun ChromeWordmark(folded: Boolean, fold: Float, names: Float, onHome: (
         Row(
             Modifier.height(36.dp).pressGive(hover).clip(shape).hoverable(hover)
                 .clickable(interactionSource = hover, indication = FocusRing(shape), role = Role.Button, onClick = onHome)
-                .semantics { contentDescription = "NepTune, Home" }
+                .semantics { contentDescription = "Arhym, Home" }
                 .padding(start = lerp(8.dp, 9.dp, fold), end = if (folded) 9.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -367,7 +714,7 @@ private fun ChromeWordmark(folded: Boolean, fold: Float, names: Float, onHome: (
                 LogoMark(16.dp, inkOn(railAccent()))
             }
             if (!folded) Text(
-                "NepTune", maxLines = 1, softWrap = false, color = MaterialTheme.colorScheme.onSurface,
+                "Arhym", maxLines = 1, softWrap = false, color = MaterialTheme.colorScheme.onSurface,
                 style = Type.title3,
                 modifier = Modifier.padding(start = 9.dp).graphicsLayer { alpha = names },
             )
@@ -568,64 +915,124 @@ internal fun TopBar(
     accountOpen: Boolean = false,
     canGoForward: Boolean = false,
     onForward: () -> Unit = {},
+    query: String = "",
+    onQuery: (String) -> Unit = {},
+    onSearch: () -> Unit = {},
 ) {
     val playing by Player.playing.collectAsState()
     val loading by Player.loading.collectAsState()
     val shuffled by Player.shuffled.collectAsState()
     val repeat by Player.repeat.collectAsState()
-    val has = song != null
-    val frost = MaterialTheme.colorScheme.background.copy(alpha = 0.8f)
-    BoxWithConstraints(modifier.fillMaxWidth().height(TOP_BAR_HEIGHT + DesktopWindow.topInset)) {
-        // Frosted over the page sliding under it; solid with blur turned off. Drawn a hair past the
-        // bar's top and sides, so the glass's hairline shows only along its foot, where the page meets it.
-        Box(
-            Modifier.matchParentSize().layout { measurable, constraints ->
-                val over = 1.dp.roundToPx()
-                val glass = measurable.measure(
-                    constraints.copy(minWidth = constraints.maxWidth + 2 * over, maxWidth = constraints.maxWidth + 2 * over, minHeight = constraints.maxHeight + over, maxHeight = constraints.maxHeight + over),
-                )
-                layout(constraints.maxWidth, constraints.maxHeight) { glass.place(-over, -over) }
-            }.glass(RectangleShape, frost),
+    val connectView by DesktopConnect.view.collectAsState()
+    val remote = connectView?.controlling
+    val remoteTrack = remote?.state?.track
+    val shownSong = song ?: remoteTrack?.let { t ->
+        Song(
+            videoId = t.id,
+            title = t.title,
+            artist = "${remote.name} · ${t.artist}",
+            thumbnailUrl = t.thumb.orEmpty(),
+            durationText = t.length.orEmpty(),
         )
-        val slider = maxWidth >= 1120.dp
-        val full = maxWidth >= 860.dp
-        val roomy = maxWidth >= 680.dp
-        // On the narrowest window the speaker and lyrics step aside too (the full player has both).
-        val tight = maxWidth < 560.dp
-        // Its empty parts move the window, where the app draws the title bar.
+    }
+    val has = shownSong != null
+    val frost = if (darkTheme()) Color(0xB8111316) else MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.86f)
+    val accent = railAccent()
+    val searchFocus = remember { FocusRequester() }
+    val asked by Shortcuts.searchFocus.collectAsState()
+    LaunchedEffect(asked) { if (asked > 0) runCatching { searchFocus.requestFocus() } }
+
+    BoxWithConstraints(modifier.fillMaxWidth().height(TOP_BAR_HEIGHT + DesktopWindow.topInset)) {
+        Box(
+            Modifier.matchParentSize()
+                .background(frost)
+                .drawBehind {
+                    drawRect(
+                        Brush.horizontalGradient(
+                            listOf(accent.copy(alpha = 0.22f), Color.White.copy(alpha = 0.08f), accent.copy(alpha = 0.16f)),
+                        ),
+                        topLeft = Offset(0f, size.height - 1.dp.toPx()),
+                        size = Size(size.width, 1.dp.toPx()),
+                    )
+                },
+        )
+        val slider = maxWidth >= 1060.dp
+        val full = maxWidth >= 780.dp
+        val roomy = maxWidth >= 620.dp
+        val tight = maxWidth < 500.dp
         Box(Modifier.matchParentSize().windowDrag())
         Row(
-            Modifier.fillMaxSize().padding(top = DesktopWindow.topInset).padding(horizontal = 14.dp),
+            Modifier.fillMaxSize().padding(top = DesktopWindow.topInset).padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Back and forward stand apart from the music's own controls.
             ChromeBarIcon(Glyph.ChevronLeft, "Back", enabled = canGoBack, iconSize = 18.dp, onClick = onBack)
             if (full) ChromeBarIcon(Glyph.ChevronRight, "Forward", enabled = canGoForward, iconSize = 18.dp, onClick = onForward)
-            Spacer(Modifier.width(if (roomy) 16.dp else 6.dp))
+            Spacer(Modifier.width(10.dp))
+
+            // Quick Search Pill centered for effortless browsing
+            Box(Modifier.weight(1f).padding(end = 12.dp), contentAlignment = Alignment.CenterStart) {
+                Row(
+                    Modifier
+                        .widthIn(max = 440.dp)
+                        .fillMaxWidth()
+                        .height(34.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f))
+                        .border(1.dp, accent.copy(alpha = 0.22f), CircleShape)
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Glyph.Search, null, tint = Ink.secondary, modifier = Modifier.size(15.dp))
+                    Box(Modifier.weight(1f).padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
+                        if (query.isEmpty()) {
+                            Text(
+                                "Search songs, artists, Spotify…",
+                                color = Ink.secondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = Type.caption,
+                            )
+                        }
+                        BasicTextField(
+                            value = query,
+                            onValueChange = onQuery,
+                            singleLine = true,
+                            textStyle = Type.body.copy(color = MaterialTheme.colorScheme.onSurface),
+                            cursorBrush = SolidColor(accent),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(searchFocus)
+                                .onPreviewKeyEvent { e ->
+                                    if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                    when (e.key) {
+                                        Key.Enter, Key.NumPadEnter -> { onSearch(); true }
+                                        Key.Escape -> if (query.isNotEmpty()) { onQuery(""); true } else false
+                                        else -> false
+                                    }
+                                },
+                        )
+                    }
+                    if (query.isNotEmpty()) {
+                        HoverIcon(Glyph.Close, "Clear search", size = 22.dp, iconSize = 12.dp, shape = CircleShape) { onQuery("") }
+                    }
+                }
+            }
+
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CHROME_ICON_GAP)) {
+                RoomChip { Shortcuts.ask(Shortcuts.Command.TOGETHER) }
                 if (full) ChromeBarIcon(Glyph.Shuffle, if (shuffled) "Shuffle on" else "Shuffle", enabled = has, lit = shuffled, iconSize = 16.dp, quiet = true, onClick = Player::toggleShuffle)
-                ChromeBarIcon(Glyph.Previous, "Previous", enabled = has, iconSize = 18.dp, onClick = Player::previous)
-                ChromePlayButton(playing, loading, has)
-                ChromeBarIcon(Glyph.Next, "Next", enabled = has, iconSize = 18.dp, onClick = Player::next)
                 if (full) ChromeBarIcon(
                     if (repeat == Player.Repeat.ONE) Glyph.RepeatOne else Glyph.Repeat,
                     when (repeat) { Player.Repeat.OFF -> "Repeat off"; Player.Repeat.ALL -> "Repeat all"; Player.Repeat.ONE -> "Repeat this song" },
                     enabled = has, lit = repeat != Player.Repeat.OFF, iconSize = 16.dp, quiet = true, onClick = Player::cycleRepeat,
                 )
-            }
-            // The song, centred in what's left between the controls either side.
-            Box(Modifier.weight(1f).padding(horizontal = if (full) 20.dp else 10.dp), contentAlignment = Alignment.Center) {
-                ChromeLcd(song, onOpenPlayer, Modifier.widthIn(max = 640.dp).fillMaxWidth())
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CHROME_ICON_GAP)) {
-                // In a Listen together room: who's in, and the way to the room.
-                RoomChip { Shortcuts.ask(Shortcuts.Command.TOGETHER) }
                 if (!tight) Row(verticalAlignment = Alignment.CenterVertically) {
                     ChromeSpeaker()
-                    if (slider) ChromeVolumeSlider(Modifier.padding(start = 2.dp, end = 6.dp).width(92.dp))
+                    if (slider) ChromeVolumeSlider(Modifier.padding(start = 2.dp, end = 6.dp).width(84.dp))
                 }
                 if (roomy) ChromeOutputButton()
-                // The mini player (MiniWindow): a small window over the others; lit while it's open.
                 if (!tight) ChromeBarIcon(MiniPlayerIcon, "Mini player", lit = MiniWindow.open.collectAsState().value, onClick = MiniWindow::toggle)
                 if (!tight) ChromeBarIcon(Glyph.Lyrics, "Lyrics", enabled = has, lit = panel == SidePanel.LYRICS) {
                     if (panelRoom) onPanel(SidePanel.LYRICS) else onOpenPlayer()
@@ -633,8 +1040,17 @@ internal fun TopBar(
                 ChromeBarIcon(Glyph.List, "Up next", lit = panel == SidePanel.QUEUE) {
                     if (panelRoom && has) onPanel(SidePanel.QUEUE) else onQueuePage()
                 }
-                Spacer(Modifier.width(6.dp))
-                ChromeAvatar(accountOpen, onAccount)
+                val fsActive by Shortcuts.isFullscreen.collectAsState()
+                val fsBinding by Shortcuts.fullscreenBinding.collectAsState()
+                ChromeBarIcon(
+                    Glyph.Expand,
+                    if (fsActive) "Exit full screen (${fsBinding.format()})" else "Full screen (${fsBinding.format()})",
+                    lit = fsActive,
+                    onClick = { Shortcuts.ask(Shortcuts.Command.FULLSCREEN) },
+                )
+                if (has) {
+                    ChromeBarIcon(Glyph.PlayList, "Full player", iconSize = 18.dp, onClick = onOpenPlayer)
+                }
             }
         }
     }
@@ -655,7 +1071,7 @@ private val CHROME_PLAY = 40.dp
  * loading.
  */
 @Composable
-private fun ChromePlayButton(playing: Boolean, loading: Boolean, enabled: Boolean) {
+private fun ChromePlayButton(playing: Boolean, loading: Boolean, enabled: Boolean, onClick: () -> Unit = Player::toggle) {
     val hover = remember { MutableInteractionSource() }
     val hovered by hover.collectIsHoveredAsState()
     val ink = MaterialTheme.colorScheme.onSurface
@@ -666,7 +1082,7 @@ private fun ChromePlayButton(playing: Boolean, loading: Boolean, enabled: Boolea
     )
     Box(
         Modifier.size(CHROME_PLAY).pressGive(hover, enabled).clip(CircleShape).background(fill).hoverable(hover)
-            .clickable(enabled = enabled, interactionSource = hover, indication = FocusRing(CircleShape), role = Role.Button, onClick = Player::toggle)
+            .clickable(enabled = enabled, interactionSource = hover, indication = FocusRing(CircleShape), role = Role.Button, onClick = onClick)
             .semantics { contentDescription = if (playing) "Pause" else "Play" },
         contentAlignment = Alignment.Center,
     ) {
@@ -800,12 +1216,32 @@ private fun ChromeVolumeSlider(modifier: Modifier = Modifier) {
 private fun ChromeOutputButton() {
     var open by remember { mutableStateOf(false) }
     val selected by AudioDevices.selected.collectAsState()
+    val connectView by DesktopConnect.view.collectAsState()
+    val onlineDevices = connectView?.devices.orEmpty()
+    val remoteControlling = connectView?.controlling
     var devices by remember { mutableStateOf(emptyList<AudioDevices.Device>()) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     Box {
-        ChromeBarIcon(Glyph.Headphones, "Play on") { open = true; scope.launch { devices = AudioDevices.read() } }
+        ChromeBarIcon(Glyph.Headphones, "Play on", lit = onlineDevices.isNotEmpty()) { open = true; scope.launch { devices = AudioDevices.read() } }
         if (open) WebMenu(MenuAnchor.BelowEnd, { open = false }, "Play on") {
-            WebMenuHeader("Play on")
+            if (onlineDevices.isNotEmpty()) {
+                WebMenuHeader("Your devices (Connect)")
+                if (remoteControlling != null) {
+                    WebMenuItem("Move playback to this PC") {
+                        DesktopConnect.pullToHere()
+                        open = false
+                    }
+                }
+                onlineDevices.forEach { d ->
+                    val label = d.state?.track?.let { "${d.name} · ${it.title}" } ?: d.name
+                    WebMenuItem(label, checked = connectView?.activeId == d.id) {
+                        if (connectView?.activeId == d.id) DesktopConnect.pullToHere()
+                        else DesktopConnect.transferTo(d.id)
+                        open = false
+                    }
+                }
+            }
+            WebMenuHeader("Audio output")
             WebMenuItem("The system's default", checked = selected.isBlank()) { AudioDevices.select("") }
             devices.filter { it.name.isNotBlank() }.forEach { d ->
                 WebMenuItem(d.name, checked = selected == d.name) { AudioDevices.select(d.name) }
@@ -915,8 +1351,7 @@ private fun ChromeLcd(song: Song?, onOpenPlayer: () -> Unit, modifier: Modifier)
                 contentAlignment = Alignment.Center,
                 label = "bar names",
                 modifier = Modifier.weight(1f).padding(start = if (roomy) 40.dp else 8.dp, end = if (roomy) 40.dp else 8.dp, bottom = 3.dp)
-                    .graphicsLayer { alpha = 1f - 0.7f * soften }
-                    .then(if (ui.reduceBlur) Modifier else Modifier.blur((3f * soften).dp)),
+                    .graphicsLayer { alpha = 1f - 0.7f * soften },
             ) { _ ->
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
@@ -1031,16 +1466,29 @@ internal fun RightPanel(
 ) {
     val ui by AppSettings.ui.collectAsState()
     val lift = with(LocalDensity.current) { 10.dp.toPx() }
-    val edge = ChromeInk.hairline()
-    // The column takes the playing cover's colour: a wash from its top that eases out down its length.
+    val accent = railAccent()
+    val dark = darkTheme()
     val surface = MaterialTheme.colorScheme.surfaceContainerLow
     val cover = rememberCoverColor(song.thumbnailUrl, surface)
-    val wash by animateColorAsState(vivid(cover).copy(alpha = if (darkTheme()) 0.24f else 0.14f), tween(700), label = "panel wash")
+    val wash by animateColorAsState(vivid(cover).copy(alpha = if (dark) 0.22f else 0.12f), tween(700), label = "panel wash")
+    val panelShape = RoundedCornerShape(24.dp)
+    val panelFill = if (dark) Color(0xD4111413) else surface.copy(alpha = 0.90f)
+    val panelBorder = Brush.verticalGradient(
+        listOf(
+            accent.copy(alpha = if (dark) 0.38f else 0.28f),
+            accent.copy(alpha = if (dark) 0.12f else 0.08f),
+            accent.copy(alpha = if (dark) 0.24f else 0.18f),
+        ),
+    )
     Column(
-        Modifier.width(PANEL_WIDTH).fillMaxHeight().chromeSidebarSurface(haze)
-            .background(Brush.verticalGradient(0f to wash, 0.6f to wash.copy(alpha = wash.alpha * 0.35f), 1f to Color.Transparent))
-            // The hairline where the glass meets the page.
-            .drawBehind { drawRect(edge, size = androidx.compose.ui.geometry.Size(1.dp.toPx(), size.height)) }
+        Modifier
+            .width(PANEL_WIDTH + 12.dp)
+            .fillMaxHeight()
+            .padding(top = 12.dp, end = 12.dp, bottom = 12.dp)
+            .clip(panelShape)
+            .background(panelFill)
+            .background(Brush.verticalGradient(0f to wash, 0.55f to wash.copy(alpha = wash.alpha * 0.30f), 1f to Color.Transparent))
+            .border(1.dp, panelBorder, panelShape)
             .padding(top = DesktopWindow.topInset)
             .semantics { contentDescription = panel.label },
     ) {

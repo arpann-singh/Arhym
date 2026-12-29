@@ -186,10 +186,12 @@ class MainActivity : ComponentActivity(), PipHost {
                         val required by com.opentune.data.UpdateLock.required.collectAsState()
                         val behind by com.opentune.data.UpdateLock.behind.collectAsState()
                         LaunchedEffect(required) { if (required != null && vm.isPlaying.value) vm.togglePlayPause() }
+                        val signedIn by AccountStore.signedIn.collectAsState()
+                        val showSetup = ui.welcome == WelcomeState.DUE || !signedIn
                         if (required != null) com.opentune.ui.settings.UpdateRequiredScreen(required!!, behind) else {
-                            // A fresh install's welcome comes first; Home, built after it, starts from the picks.
+                            // Setup & login come first; the dashboard is only shown once an account is signed in.
                             androidx.compose.animation.AnimatedContent(
-                                ui.welcome == WelcomeState.DUE,
+                                showSetup,
                                 transitionSpec = {
                                     if (ui.reduceAnimation) {
                                         androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(160)) togetherWith

@@ -151,7 +151,7 @@ private fun TvPicker(vm: TvRemoteViewModel, contentPadding: PaddingValues, onBac
                 com.opentune.ui.account.PairingLinks.receive(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(text.trim())))
                 Pills.info("That was the TV's sign-in code, so it's signing the TV in. To use this phone as a remote, scan the code under the TV's Settings, Pair a phone.", context)
             }
-            else -> if (!vm.pair(text)) Pills.error("That isn't a code from NepTune on a TV. On the TV, open Settings, then Pair a phone, and scan the code it shows.", context)
+            else -> if (!vm.pair(text)) Pills.error("That isn't a code from Arhym on a TV. On the TV, open Settings, then Pair a phone, and scan the code it shows.", context)
         }
     }
     forgetting?.let { tv ->
@@ -168,7 +168,7 @@ private fun TvPicker(vm: TvRemoteViewModel, contentPadding: PaddingValues, onBac
         item { PageHeader("Control the TV", onBack = onBack) }
         item {
             Text(
-                "Use this phone as a trackpad and remote for NepTune on your TV. Both need to be on the same Wi-Fi, with NepTune open on the TV.",
+                "Use this phone as a trackpad and remote for Arhym on your TV. Both need to be on the same Wi-Fi, with Arhym open on the TV.",
                 style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
             )
@@ -186,7 +186,7 @@ private fun TvPicker(vm: TvRemoteViewModel, contentPadding: PaddingValues, onBac
             item {
                 Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Pair your TV once", style = MaterialTheme.typography.titleMedium)
-                    Text("1. On the TV, open NepTune, then Settings, then Pair a phone.", style = MaterialTheme.typography.bodyMedium)
+                    Text("1. On the TV, open Arhym, then Settings, then Pair a phone.", style = MaterialTheme.typography.bodyMedium)
                     Text("2. Scan the code it shows.", style = MaterialTheme.typography.bodyMedium)
                     Text("After that this phone finds the TV by itself.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -231,7 +231,7 @@ private fun TvRow(tv: PairedTv, online: Boolean, onClick: () -> Unit, onForget: 
         Column(Modifier.padding(start = 16.dp).weight(1f)) {
             Text(tv.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                if (online) "On this network" else "Not seen yet. Open NepTune on the TV",
+                if (online) "On this network" else "Not seen yet. Open Arhym on the TV",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

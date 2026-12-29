@@ -129,10 +129,18 @@ internal fun rememberProgress(song: Song): Progress {
 @Composable
 internal fun Artwork(url: String?, modifier: Modifier, shape: Shape) {
     val context = LocalPlatformContext.current
+    val resolved = remember(url) { highResCover(url, 800) }
     AsyncImage(
-        model = remember(url) { ImageRequest.Builder(context).data(Subsonic.resolveCover(url)).crossfade(260).build() },
+        model = remember(resolved) {
+            ImageRequest.Builder(context)
+                .data(resolved)
+                .size(coil3.size.Size.ORIGINAL)
+                .crossfade(200)
+                .build()
+        },
         contentDescription = null,
         contentScale = ContentScale.Crop,
+        filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
         modifier = modifier.clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh),
     )
 }
@@ -494,13 +502,9 @@ private fun rememberDrift(playing: Boolean): () -> Float {
     var t by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(playing) {
         if (!playing) return@LaunchedEffect
-        var last = androidx.compose.runtime.withFrameNanos { it }
-        while (true) androidx.compose.runtime.withFrameNanos { now ->
-            // A dozen steps a second is plenty for something this slow.
-            if (now - last >= 80_000_000L) {
-                t += (now - last) / 1e9f
-                last = now
-            }
+        while (true) {
+            kotlinx.coroutines.delay(100L)
+            t += 0.1f
         }
     }
     return { t }
@@ -528,7 +532,7 @@ private fun PlayerCover(song: Song, playing: Boolean, side: Dp) {
         Artwork(
             song.thumbnailUrl,
             Modifier.size(side).graphicsLayer { scaleX = scale; scaleY = scale }
-                .shadow(28.dp, shape, ambientColor = Color.Black.copy(alpha = 0.45f), spotColor = Color.Black.copy(alpha = 0.55f)),
+                .shadow(10.dp, shape, ambientColor = Color.Black.copy(alpha = 0.35f), spotColor = Color.Black.copy(alpha = 0.45f)),
             shape,
         )
     }

@@ -1,149 +1,168 @@
 <p align="center">
-  <img src="docs/banner.webp" alt="NepTune" width="100%">
+  <img src="desktop/packaging/icons/AppIcon.png" alt="Arhym Logo" width="96" height="96">
 </p>
 
-<h3 align="center">All of YouTube Music. None of the noise.</h3>
+<h1 align="center">
+  <img src="https://fonts.gstatic.com/s/e/notoemoji/latest/1f3b5/512.webp" width="34" height="34" align="absmiddle" alt="🎵">
+  Arhym — Your Sound, Your Rhythm
+  <img src="https://fonts.gstatic.com/s/e/notoemoji/latest/2728/512.webp" width="34" height="34" align="absmiddle" alt="✨">
+</h1>
 
 <p align="center">
-  NepTune is a free, open-source player built for one thing: the music. No ads. No account. No subscription.
-</p>
-
-<p align="center">
-  <a href="https://github.com/justshivv/Opentune/releases/latest"><img src="https://img.shields.io/github/v/release/justshivv/Opentune?label=latest%20release&color=8a7cff" alt="Latest release"></a>
-  <a href="https://github.com/justshivv/Opentune/releases"><img src="https://img.shields.io/github/downloads/justshivv/Opentune/total?label=downloads&color=8a7cff" alt="Downloads"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="License: GPL-3.0"></a>
-  <img src="https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin and Jetpack Compose">
+  <b>A cross-platform, ad-free, audiophile-grade music ecosystem across Android, Windows 11, Web, and Discord.</b><br>
+  Built with Kotlin, Jetpack Compose, Liquid Glass UI, Native C/C++ Audio Engines, End-to-End Encrypted Multi-Device Sync, and JDA 6 + DAVE Voice.
 </p>
 
 <p align="center">
-  <a href="https://trendshift.io/repositories/311235?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-311235" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/311235/daily?language=Kotlin" alt="justshivv%2FOpentune | Trendshift" width="250" height="55"/></a>
-  <a href="https://trendshift.io/repositories/311235?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-311235" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/311235/weekly?language=Kotlin" alt="justshivv%2FOpentune | Trendshift" width="250" height="55"/></a>
-  <a href="https://trendshift.io/repositories/311235?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-311235" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/311235" alt="justshivv%2FOpentune | Trendshift" width="250" height="55"/></a>
+  <img src="https://img.shields.io/badge/Android-v2.4.1-9E1B32?style=for-the-badge&logo=android&logoColor=white" alt="Android v2.4.1">
+  <img src="https://img.shields.io/badge/Windows-v2.1-9E1B32?style=for-the-badge&logo=windows11&logoColor=white" alt="Windows v2.1">
+  <img src="https://img.shields.io/badge/Discord%20Bot-JDA%206%20%2B%20DAVE-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord Bot">
+  <img src="https://img.shields.io/badge/Web%20App-React%2019%20%2B%20Vite%208-0EA5E9?style=for-the-badge&logo=react&logoColor=white" alt="Web Player">
 </p>
 
 <p align="center">
-  <a href="https://rookieenough.github.io/Orion-Data/redirect.html?id=opentune&icon=https%3A%2F%2Fjustshivv.github.io%2FOpentune%2Ficon-512.png"><img src="https://raw.githubusercontent.com/RookieEnough/Orion-Store/refs/heads/main/assets/orion-badge.png" alt="Get it on Orion Store" height="52"></a>
+  <img src="https://img.shields.io/badge/Kotlin-2.4.10-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin">
+  <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose">
+  <img src="https://img.shields.io/badge/Audio-FFmpeg%207.1.1%20%7C%20miniaudio%20%7C%20AAudio-10B981?style=flat-square" alt="Audio Engine">
+  <img src="https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square" alt="GPL-3.0">
 </p>
 
 <p align="center">
-  <a href="https://github.com/justshivv/Opentune/releases/latest"><b>Download</b></a>
-  &nbsp;·&nbsp;
-  <a href="https://justshivv.github.io/Opentune/">Website</a>
-  &nbsp;·&nbsp;
-  <a href="https://justshivv.github.io/Opentune/player/">Web player</a>
-  &nbsp;·&nbsp;
-  <a href="docs/features.md">Features</a>
-  &nbsp;·&nbsp;
-  <a href="https://discord.gg/aqGA9ekG2H">Discord</a>
+  <img src="docs/arhym/hero-cover.jpg" alt="Arhym Cross-Platform Hero — Android v2.4 & Windows 11 v2.1" width="100%">
 </p>
 
-<h2 align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/devices-dark.svg"><img src="docs/icons/devices-light.svg" width="38" height="38" align="absmiddle" alt=""></picture> Available on</h2>
+<p align="center">
+  <img src="docs/wave-loop.webp" alt="Arhym Soundwave" width="220">
+</p>
 
-<table align="center">
+---
+
+## <img src="https://fonts.gstatic.com/s/e/notoemoji/latest/1f4bb/512.webp" width="28" height="28" align="absmiddle" alt="💻"> Real Screenshots — Windows, Android & Discord
+
+### Windows Desktop (`Arhym 2.1` — Velvet Crimson & Mica Frame)
+
+<table>
   <tr>
-    <td align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/platform-android-dark.svg"><img src="docs/icons/platform-android-light.svg" width="48" height="48" alt=""></picture><br><b>Android</b></td>
-    <td align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/platform-androidtv-dark.svg"><img src="docs/icons/platform-androidtv-light.svg" width="48" height="48" alt=""></picture><br><b>Android TV</b></td>
-    <td align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/platform-windows-dark.svg"><img src="docs/icons/platform-windows-light.svg" width="48" height="48" alt=""></picture><br><b>Windows</b></td>
-    <td align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/platform-macos-dark.svg"><img src="docs/icons/platform-macos-light.svg" width="48" height="48" alt=""></picture><br><b>macOS</b></td>
-    <td align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/platform-linux-dark.svg"><img src="docs/icons/platform-linux-light.svg" width="48" height="48" alt=""></picture><br><b>Linux</b></td>
-    <td align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/platform-web-dark.svg"><img src="docs/icons/platform-web-light.svg" width="48" height="48" alt=""></picture><br><b>Web</b></td>
+    <td width="50%" align="center">
+      <img src="docs/arhym/windows-home.png" alt="Arhym Windows Home Screen" width="100%"><br>
+      <b>Home Dashboard, Collapsible Sidebar & Top Picks</b>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/arhym/windows-greeting.png" alt="Arhym Windows Greeting Card & Evening Mix" width="100%"><br>
+      <b>Dynamic Greeting Header, Mood Chips & Recents</b>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/arhym/windows-mini-player.jpg" alt="Arhym Windows Mini-Player" width="100%"><br>
+      <b>Floating Windows 11 Mini-Player</b>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/arhym/qr-sync-lyrics.jpg" alt="QR LAN Pairing & Synced Lyrics" width="100%"><br>
+      <b>QR LAN Account Pairing & Real-Time Synced Lyrics</b>
+    </td>
   </tr>
 </table>
 
-<h2 align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/photo-library-dark.svg"><img src="docs/icons/photo-library-light.svg" width="38" height="38" align="absmiddle" alt=""></picture> Screenshots</h2>
+### Android App (`Arhym 2.4.1` — Liquid Glass, Lyrics, Radio & Widgets)
 
 <p align="center">
-  <img src="docs/cards/01-taste.webp" alt="Starts with your taste" width="32%">
-  <img src="docs/cards/02-mood.webp" alt="Made for your mood" width="32%">
-  <img src="docs/cards/03-color.webp" alt="Color from every cover" width="32%">
-<br>
-  <img src="docs/cards/04-lyrics.webp" alt="Every word, in time" width="32%">
-  <img src="docs/cards/05-radio.webp" alt="Radio from everywhere" width="32%">
-  <img src="docs/cards/06-together.webp" alt="Same song, same second" width="32%">
+  <img src="docs/screenshots/01-player.jpg" alt="Android Now Playing" width="18%">
+  <img src="docs/screenshots/02-lyrics.jpg" alt="Android Synced Lyrics" width="18%">
+  <img src="docs/screenshots/03-explore.jpg" alt="Android Explore" width="18%">
+  <img src="docs/screenshots/04-radio.jpg" alt="Android Radio" width="18%">
+  <img src="docs/screenshots/05-together.jpg" alt="Android Listen Together" width="18%">
 </p>
-
-## <picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/star-dark.svg"><img src="docs/icons/star-light.svg" width="38" height="38" align="absmiddle" alt=""></picture> Features
-
-| Feature | What it does |
-|---|---|
-| **Crossfade & Automix** | Songs melt into each other with no gaps — and when your queue runs out, Automix keeps the music coming |
-| **Remix** | One tap makes any song slowed + reverb, nightcore, vaporwave, 8D, bass-boosted and more — or set your own speed, pitch and reverb |
-| **Lossless addons** | Plug in addons like AerTune and stream true lossless FLAC — the full sound, nothing compressed away |
-| **Bit-perfect USB DAC output** | Connect a USB DAC and the audio reaches it untouched, bit for bit, on Android 14 and newer |
-| **15-band EQ & AutoEq** | Shape the sound with a 15-band equalizer, or let AutoEq tune it for your exact headphones — more than 8,000 models built in |
-| **Word-by-word lyrics** | Lyrics that light up word by word as they are sung, from several sources — and they work offline |
-| **Listen Together** | Share one room code, and everyone hears the same song at the same second, wherever they are |
-| **Live radio** | More than 50,000 stations from every corner of the world, with your local ones first |
-| **Podcasts & audiobooks** | Long listens that remember exactly where you stopped and pick up right there |
-| **Song recognition** | Hear a song you love? One tap and NepTune names it |
-| **Seven player layouts** | Full-screen artwork, vinyl, cassette, a glowing halo and more — seven looks, all in smooth Liquid Glass |
-| **Your library, imported** | Bring your Spotify and YouTube playlists with you, scrobble to Last.fm and ListenBrainz, and connect your own Subsonic server |
-| **Phone as TV remote** | Your phone becomes the remote for NepTune on your TV |
-
-Everything else — offline downloads, local files, casting, Android Auto and more — is in the [full feature list](docs/features.md).
 
 <p align="center">
-  <img src="docs/wave-loop.webp" alt="" width="100%">
+  <img src="docs/arhym/android-widgets.jpg" alt="Arhym Android 13 Home Screen Widgets" width="68%"><br>
+  <b>13 Custom Android Home-Screen Widgets + Song Recognition Card</b>
 </p>
 
-## <picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/download-dark.svg"><img src="docs/icons/download-light.svg" width="38" height="38" align="absmiddle" alt=""></picture> Download & install
+### Arhym Discord Bot (`:discord-bot` — Voice Channels & Multi-Device Sync)
 
-| Platform | Get it |
-|---|---|
-| **Android** | The APK from the [latest release](https://github.com/justshivv/Opentune/releases/latest). Android 8.0+; `arm64-v8a` fits most phones, `universal` runs on anything. |
-| **Android TV** | The TV APK from the [releases](https://github.com/justshivv/Opentune/releases), sign in by scanning a code with your phone. [Guide](docs/install.md#android-tv) |
-| **Windows · macOS · Linux** | Desktop builds, attached to the [latest release](https://github.com/justshivv/Opentune/releases/latest). |
-| **Web** | The [web player](https://justshivv.github.io/Opentune/player/), with a small companion extension. [Guide](docs/install.md#web-player-preview) |
-| **iOS** (early build) | Through SideStore or AltStore, with your own Apple ID. [Steps](docs/install.md#iphone-and-ipad) |
+<p align="center">
+  <img src="docs/arhym/discord-bot.jpg" alt="Arhym Discord Bot in Voice Channel" width="46%"><br>
+  <b>Exact-Title Search, Interactive Now Playing Controls, Liked Songs, Playlists & Connect Sync</b>
+</p>
 
-Every release publishes SHA-256 checksums. The app checks for updates daily and lets you know when a new version is ready.
+---
 
-## <picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/extension-dark.svg"><img src="docs/icons/extension-light.svg" width="38" height="38" align="absmiddle" alt=""></picture> Addons
+## <img src="https://fonts.gstatic.com/s/e/notoemoji/latest/1f525/512.webp" width="28" height="28" align="absmiddle" alt="🔥"> Core Features
 
-NepTune is extensible: connect an addon to add audio sources, including lossless, on your terms. [How addons work](docs/audio-addons.md)
+### <img src="https://fonts.gstatic.com/s/e/notoemoji/latest/1f3a7/512.webp" width="22" height="22" align="absmiddle" alt="🎧"> Multi-Source Music & Media Hub
+- **YouTube Music (InnerTube):** Home feed, Quick Picks, Charts, Moods & Genres, Artist pages (with Apple Music headers & SVG signatures), Albums, Comments, and authenticated library/playlists.
+- **Exact-Title Search Engine (`SearchEngine.kt`):** Promotes exact title matches to the top on both Android, Windows, and Discord.
+- **Spotify Integration:** Live Spotify catalog search, liked-songs & library sync, and CSV playlist import/export.
+- **Lossless FLAC & High-Res Sources:** Built-in JioSaavn high-bitrate source + modular Add-on protocol with Wi-Fi / wired-output policies.
+- **Local Music Library:** Android `MediaStore` scanning and Windows recursive folder scanning + full-window Drag-and-Drop.
+- **Self-Hosted & Extended Media:** Subsonic / Navidrome client, Icecast & HLS Internet Radio, Podcasts with transcripts, SponsorBlock auto-skip, and floating Song Recognition (`Recognize.kt`).
 
-<a href="https://aertune.vercel.app" target="_blank" rel="noopener noreferrer"><b>AerTune</b></a> is the official addon — lossless audio for NepTune, free, with no account.
+### <img src="https://fonts.gstatic.com/s/e/notoemoji/latest/1f39b/512.webp" width="22" height="22" align="absmiddle" alt="🎛️"> Audiophile Audio Engine & DSP
+- **Bit-Perfect Android Output (`C++17` NDK):** Direct USB-C DAC (`usb_iso.cpp`) and Exclusive `AAudio` (`aaudio_out.cpp`) bypassing Android's system resampler.
+- **Native Windows Audio (`C` + `FFmpeg`):** Custom `otaudio.dll` (`miniaudio.h` WASAPI) + `otmedia.dll` (Windows 11 SMTC lock-screen & media keys) + JavaCV/FFmpeg `7.1.1` & `jFLAC`.
+- **15-Band EQ & AutoEQ:** Built-in 15-band equalizer, preamp, stereo balance, and AutoEQ headphone profiles.
+- **Custom DSP Pipeline:** `Space3D` spatial soundstage, ReplayGain loudness normalization, `0–12 s` Crossfade, Gapless Albums, and `900 ms` Fast Playback Start.
 
-## <picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/code-dark.svg"><img src="docs/icons/code-light.svg" width="38" height="38" align="absmiddle" alt=""></picture> Build it yourself
+### <img src="https://fonts.gstatic.com/s/e/notoemoji/latest/1f4dd/512.webp" width="22" height="22" align="absmiddle" alt="📝"> 8-Provider Synced Lyrics Engine
+- Aggregates word-synced, line-synced, and plain lyrics from **BetterLyrics, LyricsPlus, LrcRed, Paxsenix, SimpMusic, KuGou, NetEase, and YouTube Captions**.
+- Includes automatic quality scoring, gap indicators, on-device translation, romanization & Japanese furigana readings, and offline disk caching.
 
+### <img src="https://fonts.gstatic.com/s/e/notoemoji/latest/1f517/512.webp" width="22" height="22" align="absmiddle" alt="🔗"> Multi-Device Sync, QR Pairing & Listen Together
+- **QR LAN Account Pairing (`SessionPairing.kt`):** Scan a QR code from Arhym Mobile to sign in on Windows Desktop or the Discord Bot and transfer your encrypted session + Connect group.
+- **End-to-End Encrypted Connect (`ConnectSession.kt`):** `Schnorr` (`secp256k1`) + `HKDF` + `AES-GCM` device-to-device control and playback handoff over Nostr relays.
+- **Listen Together (`RoomSession.kt`):** Real-time synchronized listening rooms with shared queue and voice frames.
+
+### <img src="https://fonts.gstatic.com/s/e/notoemoji/latest/1f916/512.webp" width="22" height="22" align="absmiddle" alt="🤖"> Arhym Discord Bot (`:discord-bot`)
+- **DAVE E2EE Voice (`JDA 6.3.1` + `libdave`):** Full Discord encrypted voice/video channel streaming via bundled FFmpeg (`48 kHz` stereo PCM).
+- **Reliable Chunked Streaming:** `256 KB` HTTP `Range` chunked piping prevents YouTube mid-song stream drops.
+- **Smart Playback & Account Commands:**
+  - `/play <query> [artist] [mode]` · `/search` (top 5 buttons) · `/autoplay` (YouTube Music radio)
+  - `/login` (QR pairing or cookie) · `/account` · `/liked` · `/like` · `/playlists` (25-playlist dropdown) · `/playlist <name>`
+  - `/sync` (Connect multi-device handoff) · `/volume` · `/loop` · `/shuffle` · `/remove` · `/clear` · `/lyrics` · `/nowplaying`
+
+---
+
+## <img src="https://fonts.gstatic.com/s/e/notoemoji/latest/1f6e0/512.webp" width="28" height="28" align="absmiddle" alt="🛠️"> Tech Stack & Tools
+
+| Module / Layer | Technologies & Libraries |
+| :--- | :--- |
+| **Shared Backbone (`:shared`, `:core`)** | Kotlin `2.4.10`, Ktor `3.5.2`, `kotlinx-serialization-json` `1.11.0`, `NewPipeExtractor` `v0.26.3`, `InnerTubeX` `v0.8.6`, Mozilla Rhino `1.8.1`, GraalJS `24.1.2`, Custom `secp256k1` + `AES-GCM` |
+| **Android App (`:app`)** | Jetpack Compose BOM `2026.03.01`, Material 3, `MaterialKolor` `4.0.0`, `Haze` `1.7.1`, `Backdrop`, Coil 3 `3.0.4`, Media3 / ExoPlayer `1.11.0`, NDK `27.2` + CMake C++17, CameraX + ZXing, R8 + ART Profiles |
+| **Windows Desktop (`:desktop`)** | Compose Multiplatform `1.12.2` (Skiko), JavaCV / FFmpeg `7.1.1-1.5.12`, `jFLAC` `1.5.2`, Native C `otaudio.dll` (`miniaudio.h`) & `otmedia.dll` (SMTC), Win32 DPAPI + DWM Mica (`JNA 5.17.0`), SQLite JDBC, **Inno Setup** |
+| **Discord Bot (`:discord-bot`)** | JDA `6.3.1`, `moe.kyokobot.libdave` (`0.1.2`/`0.1.3`), Bundled FFmpeg `7.1.1`, `NewPipeExtractor`, ZXing QR |
+| **Web Ecosystem (`web/`)** | React `19.3.1`, TypeScript `7.0.2`, Vite `8.3.4`, Tailwind CSS `4.3.3`, Zustand `5.0.15`, TanStack Query, `youtubei.js`, `shaka-player`, `hls.js`, WXT Browser Extension |
+
+---
+
+## <img src="https://fonts.gstatic.com/s/e/notoemoji/latest/1f680/512.webp" width="28" height="28" align="absmiddle" alt="🚀"> Building & Running
+
+> **Prerequisite:** JDK 21 (`JAVA_HOME` pointing to JBR/JDK 21).
+
+### Android APK (`Arhym 2.4.1`)
+```powershell
+.\gradlew.bat :app:assembleRelease
 ```
-./gradlew assembleDebug        # app/build/outputs/apk/debug/
-./gradlew testDebugUnitTest    # unit tests
+Signed APKs are generated under `app/build/outputs/apk/release/`.
+
+### Windows Desktop (`Arhym 2.1`)
+```powershell
+.\gradlew.bat :desktop:run
+# Or package portable / installer:
+.\gradlew.bat :desktop:createReleaseDistributable
 ```
 
-Requires JDK 17+ and Android SDK platform 37. Signing, CI and the project layout are covered in [docs/building.md](docs/building.md).
+### Arhym Discord Bot (`:discord-bot`)
+1. Set `DISCORD_BOT_TOKEN` or paste your bot token into `discord-bot/bot_token.txt`.
+2. Build & run:
+```powershell
+.\gradlew.bat :discord-bot:installDist
+.\discord-bot\run-bot.bat
+```
 
-## <picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/shield-dark.svg"><img src="docs/icons/shield-light.svg" width="38" height="38" align="absmiddle" alt=""></picture> Privacy
-
-No ads, no account, no tracking of what you play. Anonymous usage counting sends a random installation ID, the app version and daily play totals, and can be turned off in Settings › About. [What is counted](docs/usage-counts.md) · [Privacy policy](https://justshivv.github.io/Opentune/privacy/)
-
-<p align="center">
-  <img src="docs/wave-loop.webp" alt="" width="100%">
-</p>
-
-## <picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/groups-dark.svg"><img src="docs/icons/groups-light.svg" width="38" height="38" align="absmiddle" alt=""></picture> Community
-
-Support, requests and discussion are on [Discord](https://discord.gg/aqGA9ekG2H). Bugs and ideas are tracked in [Issues](https://github.com/justshivv/Opentune/issues).
-
-## <picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/handshake-dark.svg"><img src="docs/icons/handshake-light.svg" width="38" height="38" align="absmiddle" alt=""></picture> Contributing
-
-- **Report a bug** — open an [issue](https://github.com/justshivv/Opentune/issues) with your device, app version and what happened.
-- **Write code** — fork, branch, run `./gradlew testDebugUnitTest`, and open a pull request. Start with [docs/building.md](docs/building.md).
-- **Translate** — NepTune ships in 36 languages; add yours via [docs/languages.md](docs/languages.md).
-
-## <picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/gavel-dark.svg"><img src="docs/icons/gavel-light.svg" width="38" height="38" align="absmiddle" alt=""></picture> Disclaimer & Legal Notice
-
-NepTune is built by an independent community of contributors. It is not a Google or YouTube product, and it is not endorsed by or affiliated with Google LLC, YouTube or YouTube Music.
-
-- **Everything streams from its source.** NepTune keeps no music library of its own — nothing is hosted or stored by the project. Tracks play directly from their original sources, or from files you keep on your own device.
-- **Your account, your responsibility.** Using third-party services through NepTune must follow those services' terms and the copyright law where you live.
-- **Features can change.** Third-party platforms change over time, and no feature that depends on one is guaranteed to work forever.
-- **Free as in freedom.** NepTune is GPLv3 software: anyone may study, modify and share it, as long as shared copies stay under the same license and come with their source.
-
-## <picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/license-dark.svg"><img src="docs/icons/license-light.svg" width="38" height="38" align="absmiddle" alt=""></picture> License
-
-NepTune is licensed under the **GNU General Public License v3.0 (GPLv3)**. See the [LICENSE](LICENSE) file for details.
+---
 
 <p align="center">
-  <img src="docs/wave-loop.webp" alt="" width="100%">
+  <b>Arhym</b> — <i>Your Sound, Your Rhythm</i><br>
+  Licensed under <a href="LICENSE">GPL-3.0</a>
 </p>

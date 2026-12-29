@@ -1077,12 +1077,23 @@ fun stepCorrection(plan: MixPlan, outPositionMs: Long, inPositionMs: Long): Long
  * doubled and it doesn't drop away before the next song is there. One that
  * [inEases] in (a quiet intro) is at its own level by 60 % of the way.
  */
-fun blendGains(p: Float, outFades: Boolean = false, inEases: Boolean = false): Pair<Float, Float> {
+fun blendGains(
+    p: Float,
+    outFades: Boolean = false,
+    inEases: Boolean = false,
+    curve: com.opentune.data.settings.CrossfadeCurve = com.opentune.data.settings.AppSettings.playback.value.crossfadeCurve,
+): Pair<Float, Float> {
     val q = p.coerceIn(0f, 1f)
     val qo = if (outFades) smoothstep(0.35f, 1f, q) else q
     // A quiet intro is soft already: it comes up to its own level over the first part of the blend.
     val qi = if (inEases) smoothstep(0f, 0.6f, q) else q
-    return kotlin.math.cos(qo * Math.PI / 2).toFloat() to kotlin.math.sin(qi * Math.PI / 2).toFloat()
+    return when (curve) {
+        com.opentune.data.settings.CrossfadeCurve.LINEAR -> (1f - qo) to qi
+        com.opentune.data.settings.CrossfadeCurve.LOGARITHMIC ->
+            kotlin.math.sqrt((1f - qo).coerceAtLeast(0f)) to kotlin.math.sqrt(qi.coerceAtLeast(0f))
+        com.opentune.data.settings.CrossfadeCurve.S_CURVE ->
+            kotlin.math.cos(qo * Math.PI / 2).toFloat() to kotlin.math.sin(qi * Math.PI / 2).toFloat()
+    }
 }
 
 /**

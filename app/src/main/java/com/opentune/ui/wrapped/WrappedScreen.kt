@@ -437,10 +437,31 @@ fun WrappedScreen(
         }
         StoryBar(slides.size.coerceAtLeast(1), index, { if (s == null) 0f else progress }, Modifier.statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 46.dp))
         if (s != null) {
-            StoryShareButton(
-                onClick = { share(summaryLine = shown == Slide.SUMMARY) },
+            Row(
                 modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 16.dp, bottom = 16.dp),
-            )
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.16f))
+                        .clickable {
+                            val labelPeriod = when (period) {
+                                WrappedPeriod.MONTH -> "Monthly Digest"
+                                WrappedPeriod.YEAR -> "Yearly Digest"
+                                WrappedPeriod.ALL -> "All-Time Digest"
+                            }
+                            com.opentune.ui.share.DigestCard.share(context, labelPeriod)
+                        }
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                ) {
+                    Text("Digest", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                }
+                StoryShareButton(
+                    onClick = { share(summaryLine = shown == Slide.SUMMARY) },
+                )
+            }
         }
     }
     }

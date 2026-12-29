@@ -1,5 +1,7 @@
 package com.opentune.desktop
 
+import androidx.compose.ui.unit.sp
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -160,13 +162,27 @@ private data class Page(val tab: Tab, val shelf: Shelf? = null, val opened: Any?
  */
 @Composable
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
-fun DesktopApp(startPanel: SidePanel? = null, startAccountMenu: Boolean = false, startSearch: String? = null, startSearched: Boolean = false) {
+fun DesktopApp(startPanel: SidePanel? = null, startAccountMenu: Boolean = false, startSearch: String? = null, startSearched: Boolean = false, bootTrigger: Int = 0) {
     // Back goes through what was opened, the way it came, each page as it was left.
     val (stack, saved) = rememberPageStack(Page(if (startSearch != null) Tab.SEARCH else Tab.HOME))
     val page = stack.page
     var query by remember { mutableStateOf(startSearch.orEmpty()) }
     var searches by remember { mutableStateOf(if (startSearched) 1 else 0) }
     var playerOpen by remember { mutableStateOf(false) }
+    var autoFullscreenForPlayer by remember { mutableStateOf(false) }
+    LaunchedEffect(playerOpen) {
+        if (playerOpen) {
+            if (!Shortcuts.isFullscreen.value) {
+                autoFullscreenForPlayer = true
+                Shortcuts.ask(Shortcuts.Command.FULLSCREEN)
+            }
+        } else if (autoFullscreenForPlayer) {
+            autoFullscreenForPlayer = false
+            if (Shortcuts.isFullscreen.value) {
+                Shortcuts.ask(Shortcuts.Command.FULLSCREEN)
+            }
+        }
+    }
     var panel by remember { mutableStateOf(startPanel) }
     // The sidebar folded or opened by hand; until then it follows the window's width.
     var foldPick by remember { mutableStateOf<Boolean?>(null) }
@@ -179,6 +195,7 @@ fun DesktopApp(startPanel: SidePanel? = null, startAccountMenu: Boolean = false,
     val forward: () -> Unit = { stack.forward() }
     var helpOpen by remember { mutableStateOf(false) }
     var accountOpen by remember { mutableStateOf(startAccountMenu) }
+    var spotlightOpen by remember { mutableStateOf(false) }
     // What a room has to say ("Only the host can skip"), as a notice.
     LaunchedEffect(Unit) { com.opentune.data.together.Together.notices.collect { Notice.show(it) } }
     // opentune:// links, from a browser or another start of the app (DeepLinks).
@@ -203,10 +220,13 @@ fun DesktopApp(startPanel: SidePanel? = null, startAccountMenu: Boolean = false,
         Shortcuts.commands.collect { c ->
             when (c) {
                 Shortcuts.Command.SEARCH -> { playerOpen = false; if (stack.page.tab != Tab.SEARCH || stack.page.opened != null) go(Page(Tab.SEARCH)) }
+                Shortcuts.Command.SPOTLIGHT -> spotlightOpen = !spotlightOpen
                 Shortcuts.Command.SETTINGS -> { playerOpen = false; go(Page(Tab.SETTINGS)) }
                 Shortcuts.Command.LYRICS -> panel = if (panel == SidePanel.LYRICS) null else SidePanel.LYRICS
                 Shortcuts.Command.QUEUE -> panel = if (panel == SidePanel.QUEUE) null else SidePanel.QUEUE
-                Shortcuts.Command.CLOSE -> if (helpOpen) helpOpen = false else if (accountOpen) accountOpen = false else playerOpen = false
+                Shortcuts.Command.FULL_PLAYER -> playerOpen = !playerOpen
+                Shortcuts.Command.FULLSCREEN -> Unit
+                Shortcuts.Command.CLOSE -> if (spotlightOpen) spotlightOpen = false else if (helpOpen) helpOpen = false else if (accountOpen) accountOpen = false else playerOpen = false
                 Shortcuts.Command.HELP -> helpOpen = true
                 Shortcuts.Command.TOGETHER -> { playerOpen = false; go(Page(Tab.TOGETHER)) }
                 Shortcuts.Command.BACK -> if (!playerOpen) stack.back()
@@ -232,6 +252,15 @@ fun DesktopApp(startPanel: SidePanel? = null, startAccountMenu: Boolean = false,
         androidx.compose.runtime.LaunchedEffect(dark, chosenMaterial) { WindowsFrame.applyMaterial(dark) }
         val clear = material != WindowsFrame.Material.OFF
         val openAnywhere: (Any) -> Unit = { playerOpen = false; go(stack.page.copy(opened = it)) }
+        var booting by remember(bootTrigger) { mutableStateOf(!ui.reduceAnimation) }
+        var dive by remember(bootTrigger) { mutableStateOf(if (booting) 0f else 1f) }
+        var contentReady by remember(bootTrigger) { mutableStateOf(!booting) }
+        LaunchedEffect(booting) {
+            if (booting && !contentReady) {
+                kotlinx.coroutines.delay(140L)
+                contentReady = true
+            }
+        }
         // The ink named outright: Surface works it out from its colour only when that is the
         // theme's own, and the see-through page over a material isn't, which left text black.
         Surface(
@@ -239,6 +268,7 @@ fun DesktopApp(startPanel: SidePanel? = null, startAccountMenu: Boolean = false,
             contentColor = MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.fillMaxSize(),
         ) {
+            Box(Modifier.fillMaxSize()) {
             CompositionLocalProvider(
                 LocalOpen provides openAnywhere,
                 // Right-click menus in the theme's own light or dark.
@@ -246,7 +276,9 @@ fun DesktopApp(startPanel: SidePanel? = null, startAccountMenu: Boolean = false,
                     if (dark) androidx.compose.foundation.DarkDefaultContextMenuRepresentation else androidx.compose.foundation.LightDefaultContextMenuRepresentation,
             ) {
             BoxWithConstraints(
-                Modifier.fillMaxSize().onPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Press) { e ->
+                Modifier.fillMaxSize()
+                    .onPreviewKeyEvent { Shortcuts.handleUniversal(it) }
+                    .onPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Press) { e ->
                     // A mouse's own back and forward buttons go back and forward through the pages.
                     when {
                         playerOpen -> Unit
@@ -255,8 +287,10 @@ fun DesktopApp(startPanel: SidePanel? = null, startAccountMenu: Boolean = false,
                     }
                 },
             ) {
-                val roomForPanel = maxWidth >= 1100.dp
-                val panelShown = panel != null && song != null && roomForPanel
+                val roomForPanel = maxWidth >= 1040.dp
+                val panelActive = panel != null && song != null
+                val panelDocked = panelActive && roomForPanel
+                val panelOverlay = panelActive && !roomForPanel
                 // Folded to its rail on a narrow window, or as the button at its head last left it.
                 val folded = foldPick ?: (maxWidth < 900.dp)
                 // The sidebar eases between its widths over 380ms, as the web's does; the room it takes
@@ -264,7 +298,7 @@ fun DesktopApp(startPanel: SidePanel? = null, startAccountMenu: Boolean = false,
                 // the page is laid out again on each frame of it.
                 val fold by animateFloatAsState(
                     if (folded) 1f else 0f,
-                    if (ui.reduceAnimation) androidx.compose.animation.core.snap() else tween(Timing.PANEL + 20, easing = Timing.EaseOut),
+                    if (ui.reduceAnimation) androidx.compose.animation.core.snap() else tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing),
                     label = "fold",
                 )
                 val haze = rememberHazeState()
@@ -286,12 +320,16 @@ fun DesktopApp(startPanel: SidePanel? = null, startAccountMenu: Boolean = false,
                         },
                     )
                 }
-                // Behind the whole window, so the see-through sidebar and side column take its colour
-                // as well as the page; a source for the top bar's blur under the page's own.
-                Box(Modifier.fillMaxSize().hazeSource(haze, zIndex = 0f)) { WindowBackdrop(song?.thumbnailUrl, clear) }
-                Row(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize()) { WindowBackdrop(song?.thumbnailUrl, clear) }
+                if (contentReady) Row(Modifier.fillMaxSize()) {
                     Sidebar(
-                        sideSelected, folded = folded, fold = fold, haze = haze.takeIf { !ui.reduceBlur }, onFold = { foldPick = !folded },
+                        sideSelected, folded = folded, fold = fold, haze = null, onFold = { foldPick = !folded },
+                        song = song,
+                        queue = queue,
+                        index = index,
+                        onOpenPlayer = { playerOpen = true },
+                        accountOpen = accountOpen,
+                        onAccount = { accountOpen = !accountOpen },
                         query = query,
                         // Typing in the sidebar's field opens the Search page and drives it.
                         onQuery = { query = it; if (it.isNotBlank() && (stack.page.tab != Tab.SEARCH || stack.page.opened != null)) { playerOpen = false; go(Page(Tab.SEARCH)) } },
@@ -304,20 +342,30 @@ fun DesktopApp(startPanel: SidePanel? = null, startAccountMenu: Boolean = false,
                             is ShelfItem -> go(Page(Tab.LIBRARY, Shelf.PLAYLISTS, key))
                         }
                     }
+                    val contentAccent = railAccent()
+                    val contentCardShape = RoundedCornerShape(24.dp)
+                    val contentCardFill = if (dark) Color(0xCC111316) else MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.90f)
+                    val contentBorder = Brush.verticalGradient(
+                        listOf(
+                            contentAccent.copy(alpha = if (dark) 0.34f else 0.28f),
+                            contentAccent.copy(alpha = if (dark) 0.10f else 0.08f),
+                            contentAccent.copy(alpha = if (dark) 0.22f else 0.18f),
+                        ),
+                    )
                     Box(
-                        Modifier.weight(1f).fillMaxHeight().graphicsLayer {
-                            // Where the sidebar is drawn this frame against the room it now takes.
-                            val drawn = androidx.compose.ui.unit.lerp(SIDEBAR_WIDTH, SIDEBAR_FOLDED, fold)
-                            translationX = (drawn - if (folded) SIDEBAR_FOLDED else SIDEBAR_WIDTH).toPx()
-                        },
+                        Modifier.weight(1f).fillMaxHeight()
+                            .padding(start = 10.dp, top = 12.dp, end = 12.dp, bottom = 12.dp)
+                            .clip(contentCardShape)
+                            .background(contentCardFill)
+                            .border(1.dp, contentBorder, contentCardShape),
                     ) {
                         // The page is what the frosted player bar blurs; every page starts below it.
                         CompositionLocalProvider(
                             LocalPageTop provides TOP_BAR_HEIGHT + DesktopWindow.topInset,
                             LocalPageBottom provides 40.dp,
-                            com.opentune.ui.components.LocalHazeState provides haze.takeIf { !ui.reduceBlur },
+                            com.opentune.ui.components.LocalHazeState provides null,
                         ) {
-                            Box(Modifier.fillMaxSize().hazeSource(haze, zIndex = 1f)) {
+                            Box(Modifier.fillMaxSize()) {
                                 Pages(
                                     entry = stack.current,
                                     isBack = stack::isBack,
@@ -334,45 +382,91 @@ fun DesktopApp(startPanel: SidePanel? = null, startAccountMenu: Boolean = false,
                                     onShelf = { go(Page(Tab.LIBRARY, it)) },
                                     onPlaylist = { go(Page(Tab.LIBRARY, Shelf.PLAYLISTS, PlaylistKey(it))) },
                                     onBack = { back() },
-                                    fieldInSidebar = !folded,
+                                    fieldInSidebar = false,
                                 )
                             }
                             TopBar(
                                 song, canGoBack = stack.canGoBack, onBack = back,
-                                panel = panel.takeIf { panelShown },
-                                onPanel = { p -> panel = if (panel == p && panelShown) null else p },
+                                panel = panel.takeIf { panelActive },
+                                onPanel = { p -> panel = if (panel == p) null else p },
                                 onOpenPlayer = { playerOpen = true },
                                 modifier = Modifier.align(Alignment.TopCenter),
-                                panelRoom = roomForPanel,
+                                panelRoom = true,
                                 onQueuePage = { go(Page(Tab.QUEUE)) },
                                 onAccount = { accountOpen = !accountOpen },
                                 accountOpen = accountOpen,
                                 canGoForward = stack.canGoForward,
                                 onForward = forward,
+                                query = query,
+                                onQuery = { query = it; if (it.isNotBlank() && (stack.page.tab != Tab.SEARCH || stack.page.opened != null)) { playerOpen = false; go(Page(Tab.SEARCH)) } },
+                                onSearch = { if (stack.page.tab != Tab.SEARCH || stack.page.opened != null) go(Page(Tab.SEARCH)); searches++ },
                             )
                             // Songs picked on the page: what can be done with them, over its foot.
                             PageSelectionBar(page, Modifier.align(Alignment.BottomCenter))
                         }
                     }
                     val shown = rememberLast(panel)
-                    // The column slides in from the window's edge over 300ms and back out over 220ms, as
-                    // the web's side panel does. It takes its room in one step, so the page beside it
-                    // isn't laid out again on every frame of the slide.
+                    // Docked beside the page when the window is wide (>= 1040.dp).
                     AnimatedVisibility(
-                        visible = panelShown,
+                        visible = panelDocked,
                         enter = if (ui.reduceAnimation) fadeIn(tween(140)) else slideInHorizontally(tween(Timing.PANEL, easing = Timing.EaseOut)) { it } + fadeIn(tween(Timing.CONTROL)),
                         exit = if (ui.reduceAnimation) fadeOut(tween(120)) else slideOutHorizontally(tween(220, easing = Motion.Exit)) { it } + fadeOut(tween(220, easing = Motion.Exit)),
                     ) {
                         if (song != null && shown != null) RightPanel(
-                            shown, song, queue, index, haze = haze.takeIf { !ui.reduceBlur },
+                            shown, song, queue, index, haze = null,
                             onPanel = { panel = it }, onOpenArtist = { go(stack.page.copy(opened = it)) },
                         )
                     }
                 }
 
+                // Compact window overlay drawer for Queue & Lyrics when width < 1040.dp.
+                val overlayPanel = rememberLast(panel)
+                if (panelOverlay) {
+                    Box(
+                        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.42f))
+                            .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { panel = null },
+                    )
+                }
+                AnimatedVisibility(
+                    visible = panelOverlay,
+                    modifier = Modifier.align(Alignment.CenterEnd),
+                    enter = if (ui.reduceAnimation) fadeIn(tween(140)) else slideInHorizontally(tween(Timing.PANEL, easing = Timing.EaseOut)) { it } + fadeIn(tween(Timing.CONTROL)),
+                    exit = if (ui.reduceAnimation) fadeOut(tween(120)) else slideOutHorizontally(tween(220, easing = Motion.Exit)) { it } + fadeOut(tween(220, easing = Motion.Exit)),
+                ) {
+                    if (song != null && overlayPanel != null) RightPanel(
+                        overlayPanel, song, queue, index, haze = null,
+                        onPanel = { panel = it }, onOpenArtist = { panel = null; go(stack.page.copy(opened = it)) },
+                    )
+                }
+
+                // Drag-and-drop visual feedback overlay.
+                val dropping by LocalLibraryDesktop.dragging.collectAsState()
+                AnimatedVisibility(visible = dropping, enter = fadeIn(tween(140)), exit = fadeOut(tween(140))) {
+                    Box(
+                        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.62f)).padding(28.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        androidx.compose.material3.Surface(
+                            shape = RoundedCornerShape(24.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = androidx.compose.foundation.BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)),
+                        ) {
+                            Column(
+                                Modifier.padding(horizontal = 36.dp, vertical = 28.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(Glyph.Music, null, Modifier.size(34.dp), tint = MaterialTheme.colorScheme.primary)
+                                Text("Drop audio files or folders", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+                                Text("Tracks play immediately and dropped folders are imported to Local Music", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+
                 // The account menu, under the picture at the top bar's right end.
                 ChromeAccountMenu(
-                    accountOpen, haze.takeIf { !ui.reduceBlur }, onDismiss = { accountOpen = false },
+                    accountOpen, null, onDismiss = { accountOpen = false },
                     onSettings = { go(Page(Tab.SETTINGS)) },
                     onAccounts = { ChromeSettingsJump.accounts.value = true; go(Page(Tab.SETTINGS)) },
                 )
@@ -389,12 +483,30 @@ fun DesktopApp(startPanel: SidePanel? = null, startAccountMenu: Boolean = false,
                 }
 
                 NoticePill(Modifier.align(Alignment.BottomCenter).padding(bottom = 28.dp))
-                // A newer release, until it's closed for that version (Updates).
-                UpdateBanner(Modifier.align(Alignment.TopCenter).padding(top = 56.dp))
+                SpotlightOverlay(
+                    open = spotlightOpen,
+                    onDismiss = { spotlightOpen = false },
+                    onOpenAny = openAnywhere,
+                )
                 if (helpOpen) ShortcutsDialog { helpOpen = false }
                 CommentsHost()
                 // Where no keyring answered: asked once how to keep sign-ins.
                 KeyringChoiceDialog()
+                val signedIn by com.opentune.data.account.AccountStore.signedIn.collectAsState()
+                val playback by AppSettings.playback.collectAsState()
+                AnimatedVisibility(
+                    visible = (!signedIn && !playback.offlineMode) || ui.welcome == com.opentune.data.settings.WelcomeState.DUE,
+                    enter = fadeIn(tween(260)),
+                    exit = fadeOut(tween(240)),
+                ) {
+                    DesktopSetupScreen(onOpenAccounts = {}, onFinished = {})
+                }
+            }
+            }
+            if (booting) {
+                androidx.compose.runtime.key(bootTrigger) {
+                    DesktopBootReveal(onDive = { dive = it }, onDone = { booting = false; dive = 1f })
+                }
             }
             }
         }
@@ -533,7 +645,10 @@ internal fun SearchPage(
         searching = true
         failed = false
         runCatching { Pages.searchAll(q) }
-            .onSuccess { results = it; shownFor = q; SearchMemory.found = it; SearchMemory.shownFor = q }
+            .onSuccess { raw ->
+                val promoted = raw.copy(songs = com.opentune.data.search.SearchEngine.promoteExactSongs(raw.songs, q))
+                results = promoted; shownFor = q; SearchMemory.found = promoted; SearchMemory.shownFor = q
+            }
             .onFailure { failed = true }
         searching = false
     }
@@ -598,7 +713,34 @@ internal fun SearchPage(
             }
             found.isEmpty -> item(key = "none") { Message("No results for “$shownFor”", "Try different words.", icon = Glyph.SearchOff) }
             else -> {
-                // Each kind under its heading, the first few at once and the rest on asking.
+                val topSong = found.songs.firstOrNull()
+                if (topSong != null) {
+                    item(key = "top-hero") {
+                        val accent = MaterialTheme.colorScheme.primary
+                        Box(
+                            Modifier
+                                .padding(horizontal = GUTTER, vertical = 8.dp)
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(accent.copy(alpha = 0.12f))
+                                .border(1.dp, accent.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
+                                .clickable { Player.startRadio(topSong) }
+                                .padding(14.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                Artwork(topSong.thumbnailUrl, Modifier.size(68.dp), RoundedCornerShape(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text("TOP RESULT", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = accent)
+                                    Text(desktopHighlightedMatch(topSong.title, shownFor, accent), style = Type.title2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(topSong.artist, color = ChromeInk.secondary(), style = Type.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                PlayerTextButton("Play Next") { Player.playNext(listOf(topSong)); Notice.show("Playing next: ${topSong.title}") }
+                                Spacer(Modifier.width(8.dp))
+                                PlayerTextButton("Queue") { Player.addToQueue(listOf(topSong)); Notice.show("Added to queue: ${topSong.title}") }
+                            }
+                        }
+                    }
+                }
                 fun section(title: String, count: Int, few: Int, row: androidx.compose.foundation.lazy.LazyListScope.(Int) -> Unit) {
                     if (count == 0) return
                     item(key = "head:$title") {
@@ -993,11 +1135,19 @@ internal fun Card(item: ShelfItem, onClick: () -> Unit) {
 @Composable
 internal fun Cover(url: String?, size: Dp, shape: Shape, modifier: Modifier = Modifier) {
     val context = LocalPlatformContext.current
+    val resolved = remember(url) { highResCover(url, 600) }
     AsyncImage(
         // A song on your own server carries a reference to its cover, without the credentials.
-        model = remember(url) { ImageRequest.Builder(context).data(Subsonic.resolveCover(url)).crossfade(260).build() },
+        model = remember(resolved) {
+            ImageRequest.Builder(context)
+                .data(resolved)
+                .size(coil3.size.Size.ORIGINAL)
+                .crossfade(200)
+                .build()
+        },
         contentDescription = null,
         contentScale = ContentScale.Crop,
+        filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
         modifier = modifier.size(size).aspectRatio(1f).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh),
     )
 }

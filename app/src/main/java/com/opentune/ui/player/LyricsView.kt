@@ -77,6 +77,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
@@ -270,7 +271,16 @@ fun LyricsView(
  * Share in the accent, lit once there's something to share.
  */
 @Composable
-internal fun SelectionBar(count: Int, onCancel: () -> Unit, onShare: () -> Unit, modifier: Modifier = Modifier) {
+internal fun SelectionBar(
+    count: Int,
+    allSelected: Boolean,
+    onSelectAll: () -> Unit,
+    onCopy: () -> Unit,
+    onShareText: () -> Unit,
+    onCancel: () -> Unit,
+    onShare: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val scheme = MaterialTheme.colorScheme
     val pill = AppShapes.extraLarge
     val ready = count > 0
@@ -282,9 +292,9 @@ internal fun SelectionBar(count: Int, onCancel: () -> Unit, onShare: () -> Unit,
     )
     Row(
         modifier
-            .widthIn(max = 440.dp)
+            .widthIn(max = 460.dp)
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = 14.dp)
             .shadow(24.dp, pill, clip = false, ambientColor = Color.Black.copy(alpha = 0.5f), spotColor = Color.Black.copy(alpha = 0.5f))
             .clip(pill)
             .background(Color(0xEB16161A))
@@ -293,9 +303,9 @@ internal fun SelectionBar(count: Int, onCancel: () -> Unit, onShare: () -> Unit,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(48.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.10f)).clickable(onClick = onCancel),
+            Modifier.size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.10f)).clickable(onClick = onCancel),
             contentAlignment = Alignment.Center,
-        ) { Icon(ImageVector.vectorResource(AppIcons.Close), com.opentune.ui.theme.tr("Cancel"), tint = Color.White, modifier = Modifier.size(22.dp)) }
+        ) { Icon(ImageVector.vectorResource(AppIcons.Close), com.opentune.ui.theme.tr("Cancel"), tint = Color.White, modifier = Modifier.size(20.dp)) }
         androidx.compose.animation.AnimatedContent(
             targetState = count,
             transitionSpec = {
@@ -304,30 +314,64 @@ internal fun SelectionBar(count: Int, onCancel: () -> Unit, onShare: () -> Unit,
                     .togetherWith(androidx.compose.animation.slideOutVertically { if (up) -it / 2 else it / 2 } + fadeOut(tween(140)))
             },
             label = "pickedCount",
-            modifier = Modifier.weight(1f).padding(horizontal = 14.dp),
+            modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
         ) { n ->
             Column {
                 Text(
-                    when (n) { 0 -> "Pick lines"; 1 -> "1 line selected"; else -> com.opentune.i18n.Tr.f("{0} lines selected", n) },
+                    when (n) { 0 -> "Pick lines"; 1 -> "1 line"; else -> "$n lines" },
                     color = Color.White, style = MaterialTheme.typography.titleSmall,
                     fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, maxLines = 1,
                 )
                 Text(
-                    if (n == 0) "Tap the lines to share" else "Tap a line again to leave it out",
+                    if (n == 0) "Tap or long-press range" else "Long-press for range",
                     color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.bodySmall, maxLines = 1,
                 )
             }
         }
-        Row(
-            Modifier.height(48.dp).clip(CircleShape).background(shareFill)
-                .clickable(enabled = ready, onClick = onShare).padding(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(ImageVector.vectorResource(AppIcons.IosShare), null, tint = shareInk, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(com.opentune.ui.theme.tr("Share"), color = shareInk, style = MaterialTheme.typography.titleSmall,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .height(40.dp)
+                    .clip(CircleShape)
+                    .background(if (allSelected) scheme.primary.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.10f))
+                    .clickable(onClick = onSelectAll)
+                    .padding(horizontal = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    if (allSelected) "Clear" else "All",
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                )
+            }
+            Box(
+                Modifier.size(40.dp).clip(CircleShape).background(Color.White.copy(alpha = if (ready) 0.12f else 0.05f)).clickable(enabled = ready, onClick = onCopy),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(ImageVector.vectorResource(AppIcons.ContentCopy), "Copy lyrics", tint = if (ready) Color.White else Color.White.copy(alpha = 0.35f), modifier = Modifier.size(18.dp))
+            }
+            Box(
+                Modifier.size(40.dp).clip(CircleShape).background(Color.White.copy(alpha = if (ready) 0.12f else 0.05f)).clickable(enabled = ready, onClick = onShareText),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(ImageVector.vectorResource(AppIcons.Article), "Share as text", tint = if (ready) Color.White else Color.White.copy(alpha = 0.35f), modifier = Modifier.size(18.dp))
+            }
+            Row(
+                Modifier.height(44.dp).clip(CircleShape).background(shareFill)
+                    .clickable(enabled = ready, onClick = onShare).padding(horizontal = 14.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(ImageVector.vectorResource(AppIcons.IosShare), null, tint = shareInk, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    com.opentune.ui.theme.tr("Card"),
+                    color = shareInk,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                )
+            }
         }
     }
 }
@@ -529,6 +573,30 @@ private fun SyncedLyrics(
                     layout((p.width - bleed * 2).coerceAtLeast(0), p.height) { p.place(-bleed, 0) }
                 }
                 .fillMaxSize()
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        var lastDist = 0f
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val pressed = event.changes.filter { it.pressed }
+                            if (pressed.size >= 2) {
+                                val d = (pressed[0].position - pressed[1].position).getDistance()
+                                if (lastDist > 0f && d > 0f) {
+                                    val factor = d / lastDist
+                                    if (kotlin.math.abs(factor - 1f) > 0.015f) {
+                                        com.opentune.data.settings.AppSettings.updateUi { ui ->
+                                            ui.copy(lyricsTextScale = (ui.lyricsTextScale * factor).coerceIn(0.75f, 1.85f))
+                                        }
+                                        pressed.forEach { it.consume() }
+                                    }
+                                }
+                                lastDist = d
+                            } else {
+                                lastDist = 0f
+                            }
+                        }
+                    }
+                }
                 .softEdges(top = EDGE_FADE_TOP, bottom = EDGE_FADE_BOTTOM),
         ) {
             item(key = "intro") {
@@ -563,22 +631,33 @@ private fun SyncedLyrics(
                                 selected = if (selecting) picked == true else null,
                                 onClick = {
                                     if (selecting && selection != null) {
-                                        // Tap to add or drop a line, up to the card's limit.
-                                        when {
-                                            i in selection -> selection.remove(i)
-                                            selection.size < com.opentune.ui.share.LyricCard.MAX_LINES -> selection.add(i)
-                                            else -> { haptics.pattern(com.opentune.ui.components.Haptics.Pattern.OFF); return@LyricLineView }
-                                        }
+                                        // Unlimited selection: tap to add or remove any line.
+                                        if (i in selection) selection.remove(i) else selection.add(i)
                                         haptics.tick()
                                     } else {
                                         onSeek(line.startMs)
                                         following = true
                                     }
                                 },
-                                // A long press starts picking lines to share; without a song to
-                                // share, it lines the lyrics up with this line as before.
+                                // Long press starts selection, or range-selects from the last picked line when already selecting.
                                 onLongClick = when {
-                                    selection != null -> { { if (!selecting) { haptics.press(); selection.add(i) } } }
+                                    selection != null -> {
+                                        {
+                                            haptics.press()
+                                            if (!selecting) {
+                                                selection.add(i)
+                                            } else {
+                                                val anchor = selection.lastOrNull() ?: i
+                                                val range = if (anchor <= i) anchor..i else i..anchor
+                                                for (idx in range) {
+                                                    val candidate = lines.getOrNull(idx)
+                                                    if (candidate != null && candidate.text.isNotBlank() && idx !in selection) {
+                                                        selection.add(idx)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                     onSyncLine != null -> { { onSyncLine(line.startMs); following = true } }
                                     else -> null
                                 },
@@ -614,8 +693,43 @@ private fun SyncedLyrics(
             exit = fadeOut() + androidx.compose.animation.slideOutVertically { it },
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
         ) {
+            val allSelectable = remember(lines) { lines.indices.filter { lines[it].text.isNotBlank() } }
+            val allPicked = selection != null && allSelectable.isNotEmpty() && selection.size >= allSelectable.size
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
             SelectionBar(
                 count = selection?.size ?: 0,
+                allSelected = allPicked,
+                onSelectAll = {
+                    haptics.tick()
+                    selection?.let { sel ->
+                        if (allPicked) {
+                            sel.clear()
+                        } else {
+                            sel.clear()
+                            sel.addAll(allSelectable)
+                        }
+                    }
+                },
+                onCopy = {
+                    val text = selection?.sorted()?.mapNotNull { lines.getOrNull(it)?.text?.trim()?.takeIf(String::isNotEmpty) }?.joinToString("\n").orEmpty()
+                    if (text.isNotEmpty()) {
+                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(text))
+                        com.opentune.data.Pills.done("Copied ${selection?.size ?: 0} lines", ctx)
+                        haptics.press()
+                    }
+                },
+                onShareText = {
+                    val text = selection?.sorted()?.mapNotNull { lines.getOrNull(it)?.text?.trim()?.takeIf(String::isNotEmpty) }?.joinToString("\n").orEmpty()
+                    if (text.isNotEmpty()) {
+                        haptics.press()
+                        val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(android.content.Intent.EXTRA_TEXT, text)
+                        }
+                        ctx.startActivity(android.content.Intent.createChooser(intent, null))
+                    }
+                },
                 onCancel = { haptics.tick(); selection?.clear(); following = true },
                 onShare = { haptics.press(); onShareSelection?.invoke(); following = true },
             )
@@ -986,7 +1100,7 @@ internal fun LyricLineView(
     selected: Boolean? = null,
 ) {
     val motion = motionOf(animation)
-    val bright = MaterialTheme.colorScheme.onSurface
+    val bright = if (com.opentune.ui.theme.LocalVelvetTheme.current) com.opentune.ui.theme.VelvetColors.Gold else MaterialTheme.colorScheme.onSurface
     val picking = selected != null
     val minimal = animation == LyricsAnimation.MINIMAL
     // Springs rather than timed curves: a line change that comes before the last has

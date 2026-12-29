@@ -332,6 +332,10 @@ object LyricsRepository {
     fun readyFor(videoId: String): Boolean =
         cache.keys.any { it.startsWith("$videoId|") } || LyricsDisk.has(videoId)
 
+    /** Searches locally cached lyrics for matching snippet lines (Roadmap C5). */
+    fun searchCachedSnippets(query: String, limit: Int = 8): List<Pair<String, String>> =
+        LyricsDisk.searchSnippets(query, limit)
+
     /** A podcast episode's transcript (see [PodcastTranscripts]); asked again later when YouTube didn't answer. */
     private suspend fun transcriptOf(videoId: String, durationMs: Long): Found {
         val key = "transcript|$videoId"

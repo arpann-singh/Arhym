@@ -23,9 +23,10 @@ import kotlinx.coroutines.async
 import com.opentune.data.innertube.StreamResolver
 import kotlinx.coroutines.Dispatchers
 
-/** Where Search looks: YouTube Music, your own library, or your audio add-ons. */
+/** Where Search looks: YouTube Music, Spotify, your own library, or your audio add-ons. */
 enum class SearchSource(val label: String, val placeholder: String) {
     YOUTUBE("YouTube", "Songs, albums, artists"),
+    SPOTIFY("Spotify", "Songs on Spotify"),
     LIBRARY("Library", "Songs, artists and albums"),
     ADDONS("Add-ons", "Search your add-ons"),
 }
@@ -110,6 +111,14 @@ class SearchViewModel(application: android.app.Application) : androidx.lifecycle
     private val _addons = MutableStateFlow<UiState<List<AddonHit>>?>(null)
     val addons = _addons.asStateFlow()
 
+    /** Spotify catalog matches for the text so far; null while there's nothing to search for. */
+    private val _spotify = MutableStateFlow<UiState<List<com.opentune.data.spotify.SpotifyCatalogSearch.TrackHit>>?>(null)
+    val spotify = _spotify.asStateFlow()
+
+    /** Spotify New Releases shown when the Spotify search bar is empty. */
+    private val _spotifyReleases = MutableStateFlow<UiState<List<com.opentune.data.spotify.SpotifyCatalogSearch.NewReleaseHit>>?>(null)
+    val spotifyReleases = _spotifyReleases.asStateFlow()
+
     /** The Local Music folder, read once a search first needs it. */
     private var localSongs: List<com.opentune.data.model.Song>? = null
 
@@ -166,6 +175,22 @@ class SearchViewModel(application: android.app.Application) : androidx.lifecycle
                         _addons.value = UiState.Loading
                         _addons.value = searchAddons(q)
                     }
+                    src == SearchSource.SPOTIFY && q.isEmpty() -> {
+                        _spotify.value = null
+                        if (_spotifyReleases.value == null || _spotifyReleases.value is UiState.Error) {
+                            _spotifyReleases.value = UiState.Loading
+                            _spotifyReleases.value = runCatching {
+                                UiState.Success(com.opentune.data.spotify.SpotifyCatalogSearch.browseNewReleases(10))
+                            }.getOrElse { e ->
+                                if (e is CancellationException) throw e
+                                UiState.Error(friendlyError(e))
+                            }
+                        }
+                    }
+                    src == SearchSource.SPOTIFY -> {
+                        _spotify.value = UiState.Loading
+                        _spotify.value = searchSpotify(q)
+                    }
                 }
             }
     }
@@ -193,31 +218,26 @@ class SearchViewModel(application: android.app.Application) : androidx.lifecycle
         return (own + saved).sortedBy { if (it.title.lowercase().startsWith(start)) 0 else 1 }.take(MAX_LIBRARY_LISTS)
     }
 
-    /** Liked songs, your playlists, downloads and the Local Music folder, every word of [q] in the title, artist or album. */
+    /** Liked songs, your playlists, downloads, Local Music, and cached lyrics with typo-tolerant fuzzy ranking. */
     private suspend fun searchLibrary(q: String): List<com.opentune.data.model.Song> = kotlinx.coroutines.withContext(Dispatchers.Default) {
-        // Kept only once read: a read cut short by the next letter typed, or one that failed, isn't
-        // kept as "no local songs", which hid the phone's own files from every later search.
         val local = localSongs ?: readOrNull {
             com.opentune.data.local.LocalMusic.tracks(getApplication(), AppSettings.library.value)
         }?.also { localSongs = it }.orEmpty()
         val store = com.opentune.data.library.LibraryStore
-        val all = store.liked.value.map { it.toSong() } +
+        val likedSongs = store.liked.value.map { it.toSong() }
+        val downloadedSongs = com.opentune.data.download.Downloads.doneNow().map { it.song.toSong() }
+        val all = likedSongs +
             store.playlists.value.flatMap { p -> p.songs.map { it.toSong() } } +
-            com.opentune.data.download.Downloads.doneNow().map { it.song.toSong() } + local
-        val words = q.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
-        val title = q.lowercase()
-        all.distinctBy { it.videoId }
-            .filter { s -> "${s.title} ${s.artist} ${s.albumName.orEmpty()}".lowercase().let { text -> words.all { it in text } } }
-            .sortedBy { s ->
-                val t = s.title.lowercase()
-                when {
-                    t == title -> 0
-                    t.startsWith(title) -> 1
-                    title in t -> 2
-                    else -> 3
-                }
-            }
-            .take(MAX_LIBRARY_ROWS)
+            downloadedSongs + local
+        val likedIds = likedSongs.mapTo(HashSet()) { it.videoId }
+        val downloadedIds = downloadedSongs.mapTo(HashSet()) { it.videoId }
+        com.opentune.data.search.SearchEngine.searchInstant(
+            rawQuery = q,
+            librarySongs = all,
+            likedIds = likedIds,
+            downloadedIds = downloadedIds,
+            limit = MAX_LIBRARY_ROWS,
+        ).map { it.song }
     }
 
     /** Every usable add-on at once; one that fails or is slow is left out rather than holding the rest. */
@@ -303,11 +323,75 @@ class SearchViewModel(application: android.app.Application) : androidx.lifecycle
         return match
     }
 
+    /** Searches Spotify's catalog via Web API and prefetches YouTube matches for instant playback. */
+    private suspend fun searchSpotify(q: String): UiState<List<com.opentune.data.spotify.SpotifyCatalogSearch.TrackHit>> {
+        val hits = try {
+            com.opentune.data.spotify.SpotifyCatalogSearch.searchTracks(q, limit = 10)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return UiState.Error(friendlyError(e))
+        }
+        hits.take(PREFETCH_MATCHES).forEach { spotifyMatchFor(it) }
+        return UiState.Success(hits)
+    }
+
+    private fun spotifyMatchFor(hit: com.opentune.data.spotify.SpotifyCatalogSearch.TrackHit): kotlinx.coroutines.Deferred<com.opentune.data.model.Song?> {
+        val key = "sp:${hit.id}"
+        if (matches.size > 200) matches.clear()
+        return matches.getOrPut(key) {
+            viewModelScope.async(Dispatchers.IO) {
+                val query = "${hit.title} ${hit.artist}".trim()
+                val songs = runCatching { MusicRepository.search(query, SearchFilter.SONGS) }.getOrDefault(emptyList())
+                    .mapNotNull { (it as? SearchResult.TopTrack)?.song ?: (it as? SearchResult.Track)?.song }
+                bestSpotifyMatch(hit, songs)
+            }
+        }
+    }
+
+    private fun bestSpotifyMatch(
+        hit: com.opentune.data.spotify.SpotifyCatalogSearch.TrackHit,
+        songs: List<com.opentune.data.model.Song>,
+    ): com.opentune.data.model.Song? {
+        if (songs.isEmpty()) return null
+        fun norm(s: String) = s.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), "")
+        fun titleKey(s: String) = norm(s.replace(Regex("\\s*[(\\[][^)\\]]*[)\\]]"), "").substringBefore(" - "))
+        val wantTitle = titleKey(hit.title)
+        val wantArtist = norm(hit.artist.substringBefore(",").substringBefore("&").trim())
+        val matched = songs.firstOrNull { titleKey(it.title) == wantTitle && wantArtist.isNotEmpty() && norm(it.artist).contains(wantArtist) }
+            ?: songs.firstOrNull { titleKey(it.title) == wantTitle }
+            ?: songs.first()
+        return matched.copy(
+            title = hit.title,
+            artist = hit.artist,
+            albumName = hit.album ?: matched.albumName,
+            thumbnailUrl = hit.artworkUrl ?: matched.thumbnailUrl,
+        )
+    }
+
+    /** Resolves a Spotify search hit into a playable Song via Arhym's audio pipeline. */
+    suspend fun songFor(hit: com.opentune.data.spotify.SpotifyCatalogSearch.TrackHit): com.opentune.data.model.Song? =
+        spotifyMatchFor(hit).await()
+
+    /** Resolves a Spotify New Release into a playable Song. */
+    suspend fun songForRelease(hit: com.opentune.data.spotify.SpotifyCatalogSearch.NewReleaseHit): com.opentune.data.model.Song? {
+        val songs = runCatching {
+            MusicRepository.search("${hit.name} ${hit.artist}".trim(), SearchFilter.SONGS)
+        }.getOrDefault(emptyList())
+            .mapNotNull { (it as? SearchResult.TopTrack)?.song ?: (it as? SearchResult.Track)?.song }
+        return songs.firstOrNull()?.copy(
+            title = hit.name,
+            artist = hit.artist,
+            thumbnailUrl = hit.artworkUrl ?: songs.first().thumbnailUrl,
+        )
+    }
+
     /** Remembers [q] as a search in the tab it was made in. */
     fun remember(q: String) {
         val text = q.trim().takeIf { it.isNotEmpty() } ?: return
         when (_source.value) {
             SearchSource.ADDONS -> AppSettings.addRecentAddonSearch(text)
+            SearchSource.SPOTIFY -> AppSettings.addRecentSearch(text)
             SearchSource.LIBRARY -> Unit
             SearchSource.YOUTUBE -> AppSettings.addRecentSearch(text)
         }
@@ -372,8 +456,8 @@ class SearchViewModel(application: android.app.Application) : androidx.lifecycle
         nextPage = null
         _more.value = MoreResults.NONE
         val key = "$f:${q.trim().lowercase()}"
-        // A search made a minute ago comes back at once; it's refreshed anyway.
-        _results.value = recentSearches[key]?.let { UiState.Success(it) } ?: UiState.Loading
+        val cached = recentSearches[key] ?: com.opentune.data.search.SearchEngine.getCachedResults(key)
+        _results.value = cached?.let { UiState.Success(it) } ?: UiState.Loading
         searchJob = viewModelScope.launch {
             val fresh = try {
                 MusicRepository.searchPage(q, f)
@@ -383,11 +467,15 @@ class SearchViewModel(application: android.app.Application) : androidx.lifecycle
                 if (_results.value !is UiState.Success) _results.value = UiState.Error(friendlyError(e))
                 null
             } ?: return@launch
-            val (rows, token) = fresh
+            val (rawRows, token) = fresh
+            val rows = if (f == SearchFilter.ALL || f == SearchFilter.SONGS) {
+                com.opentune.data.search.SearchEngine.promoteExactTitleMatches(rawRows, q)
+            } else rawRows
             _results.value = UiState.Success(rows)
             nextPage = token
             _more.value = if (token != null && rows.isNotEmpty()) MoreResults.MORE else MoreResults.NONE
             recentSearches[key] = rows
+            com.opentune.data.search.SearchEngine.putCachedResults(key, rows)
             warmTopResult(rows)
         }
     }

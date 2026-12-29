@@ -297,7 +297,7 @@ internal object AccountLibrary {
      * Liked songs is it), and the private one Connect keeps its secret in.
      */
     fun isHidden(item: ShelfItem): Boolean =
-        playlistId(item.browseId) == "LM" || item.title == CONNECT_PLAYLIST
+        playlistId(item.browseId) == "LM" || item.title == CONNECT_PLAYLIST || item.title == "NepTune Connect" || item.title == "Arhym Connect"
 
     /** The account's playlists as listed: the hidden ones left out, each once. */
     fun shownPlaylists(items: List<ShelfItem>): List<ShelfItem> =

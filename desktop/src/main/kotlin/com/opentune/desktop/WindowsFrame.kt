@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
 
 /**
- * On Windows, OpenTune draws the title bar itself: the close, minimise and zoom buttons at the
+ * On Windows, Arhym draws the title bar itself: the close, minimise and zoom buttons at the
  * head of the sidebar, and the empty parts of the sidebar's head and the player bar to drag the
  * window by. Underneath it's still an ordinary resizable Windows window, so Windows keeps its
  * shadow, rounded corners, Snap, the resize edges and the maximise animation; only the caption
@@ -104,7 +104,7 @@ internal object WindowsFrame {
     private fun settleCheck(): Boolean {
         val last = runCatching { JSONObject(startFile.readText()) }.getOrNull() ?: return true
         if (last.optBoolean("pending") && last.optBoolean("transparent")) {
-            System.err.println("OpenTune: the last start with a see-through window didn't settle; the window material is Off now")
+            System.err.println("Arhym: the last start with a see-through window didn't settle; the window material is Off now")
             _material.value = Material.OFF
             save()
             return false
@@ -185,7 +185,7 @@ internal object WindowsFrame {
                 Renderer.SOFTWARE -> null
             }
             if (next != null) {
-                System.err.println("OpenTune: the last start with ${failed.label} didn't settle; drawing with ${next.label} now")
+                System.err.println("Arhym: the last start with ${failed.label} didn't settle; drawing with ${next.label} now")
                 _renderer.value = next
                 save()
             }
@@ -205,7 +205,7 @@ internal object WindowsFrame {
 
     private const val SETTLE_MS = 20_000L
 
-    /** Whether this computer can have a material at all (Windows 11 with OpenTune's own title bar). */
+    /** Whether this computer can have a material at all (Windows 11 with Arhym's own title bar). */
     val materialsPossible: Boolean get() = drawn && isWindows11
 
     private var hwnd: Pointer? = null
@@ -234,7 +234,7 @@ internal object WindowsFrame {
             u.SetWindowPos(h, null, 0, 0, 0, 0, SWP_FRAMECHANGED or SWP_NOMOVE or SWP_NOSIZE or SWP_NOZORDER or SWP_NOACTIVATE)
             applyMaterial(lastDark)
             true
-        }.onFailure { System.err.println("OpenTune: own window frame not installed: $it") }.getOrDefault(false)
+        }.onFailure { System.err.println("Arhym: own window frame not installed: $it") }.getOrDefault(false)
     }
 
     // The theme's darkness last asked for, for the material put on when the frame goes in.
@@ -270,7 +270,7 @@ internal object WindowsFrame {
     /** Hands the press in progress to Windows, which moves the window as it would from its own title bar. */
     fun startDrag(): Boolean {
         val h = hwnd ?: return false
-        return runCatching { api!!.user.PostMessageW(h, WM_OPENTUNE_DRAG, 0, 0) }.getOrDefault(false)
+        return runCatching { api!!.user.PostMessageW(h, WM_Arhym_DRAG, 0, 0) }.getOrDefault(false)
     }
 
     private fun command(sc: Long): Boolean {
@@ -291,7 +291,7 @@ internal object WindowsFrame {
                 return 0
             }
             WM_NCHITTEST -> if (!u.IsZoomed(w)) edge(w, lParam)?.let { return it }
-            WM_OPENTUNE_DRAG -> {
+            WM_Arhym_DRAG -> {
                 // The press may be over by the time this arrives; a move started then would follow
                 // the pointer until the next click.
                 val button = if (u.GetSystemMetrics(SM_SWAPBUTTON) != 0) VK_RBUTTON else VK_LBUTTON
@@ -404,7 +404,7 @@ internal object WindowsFrame {
     internal val api: Api? by lazy {
         if (!isWindows) null else runCatching {
             Api(Native.load("user32", User32::class.java), runCatching { Native.load("dwmapi", Dwm::class.java) }.getOrNull())
-        }.onFailure { System.err.println("OpenTune: JNA unavailable, keeping Windows' own title bar: $it") }.getOrNull()
+        }.onFailure { System.err.println("Arhym: JNA unavailable, keeping Windows' own title bar: $it") }.getOrNull()
     }
 
     internal const val GWLP_WNDPROC = -4
@@ -425,7 +425,7 @@ internal object WindowsFrame {
     private const val WM_NCDESTROY = 0x82
     private const val WM_SYSCOMMAND = 0x112
     private const val WM_LBUTTONUP = 0x202
-    private const val WM_OPENTUNE_DRAG = 0x8000 + 0x42
+    private const val WM_Arhym_DRAG = 0x8000 + 0x42
     private const val SC_MINIMIZE = 0xF020L
     private const val SC_MAXIMIZE = 0xF030L
     private const val SC_RESTORE = 0xF120L

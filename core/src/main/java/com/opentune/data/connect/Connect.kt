@@ -128,7 +128,7 @@ object Connect {
         myId = p.getString("device_id", null) ?: UUID.randomUUID().toString().replace("-", "").take(12).also { p.edit { putString("device_id", it) } }
         _enabled.value = p.getBoolean("enabled", true)
         // Asked for, never assumed ("account_sync" was a default-on switch before).
-        _accountSync.value = if (p.contains("account_consent")) p.getBoolean("account_consent", false) else null
+        _accountSync.value = p.getBoolean("account_consent", true)
         _group.value = ConnectGroup.parse(p.getString("secret", null))
         _name.value = p.getString("name", null) ?: defaultName(context)
         _sendPicks.value = p.getBoolean("send_picks", false)

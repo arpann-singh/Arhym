@@ -148,6 +148,8 @@ fun SearchScreen(
     val library by vm.library.collectAsState()
     val libraryLists by vm.libraryLists.collectAsState()
     val addons by vm.addons.collectAsState()
+    val spotify by vm.spotify.collectAsState()
+    val spotifyReleases by vm.spotifyReleases.collectAsState()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val focus = LocalFocusManager.current
     var focused by remember { mutableStateOf(false) }
@@ -183,6 +185,24 @@ fun SearchScreen(
         focus.clearFocus()
         if (pastedLink(q) != null && com.opentune.ui.Links.open(q.trim())) return
         if (source == SearchSource.YOUTUBE) vm.submit(q) else { vm.onQueryChange(q); vm.remember(q) }
+    }
+
+    // A Spotify track plays as the matched song through Arhym's audio engine (and any lossless add-ons).
+    val playSpotify: (com.opentune.data.spotify.SpotifyCatalogSearch.TrackHit) -> Unit = { hit ->
+        focus.clearFocus()
+        vm.remember(query)
+        scope.launch {
+            val song = vm.songFor(hit)
+            if (song != null) onPlay(song) else com.opentune.data.Pills.error(com.opentune.i18n.Tr.f("Couldn't find \"{0}\" to play", hit.title))
+        }
+    }
+
+    val playSpotifyRelease: (com.opentune.data.spotify.SpotifyCatalogSearch.NewReleaseHit) -> Unit = { hit ->
+        focus.clearFocus()
+        scope.launch {
+            val song = vm.songForRelease(hit)
+            if (song != null) onPlay(song) else com.opentune.data.Pills.error(com.opentune.i18n.Tr.f("Couldn't find \"{0}\" to play", hit.name))
+        }
     }
 
     // An add-on's track plays as the same song from YouTube Music, started on the add-on's stream.
@@ -227,8 +247,30 @@ fun SearchScreen(
             trailingIcon = {
                 if (query.isNotEmpty()) {
                     IconButton(onClick = { vm.onQueryChange("") }) { Icon(ImageVector.vectorResource(AppIcons.Close), "Clear") }
-                } else if (onRecognize != null) {
-                    IconButton(onClick = onRecognize) { Icon(ImageVector.vectorResource(AppIcons.GraphicEq), "Name a song playing nearby") }
+                } else {
+                    val voiceLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
+                    ) { res ->
+                        val spoken = res.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+                        if (!spoken.isNullOrBlank()) {
+                            vm.onQueryChange(spoken)
+                            submit(spoken)
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = {
+                            val intent = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Speak a song, artist, or lyric")
+                            }
+                            runCatching { voiceLauncher.launch(intent) }
+                        }) {
+                            Icon(ImageVector.vectorResource(AppIcons.Mic), "Voice search")
+                        }
+                        if (onRecognize != null) {
+                            IconButton(onClick = onRecognize) { Icon(ImageVector.vectorResource(AppIcons.GraphicEq), "Name a song playing nearby") }
+                        }
+                    }
                 }
             },
             colors = TextFieldDefaults.colors(
@@ -262,6 +304,12 @@ fun SearchScreen(
                 onPick = { vm.onQueryChange(it) },
                 onPlay = playHit,
             )
+            source == SearchSource.SPOTIFY -> SpotifyResults(
+                query, spotify, spotifyReleases, recent, contentPadding,
+                onPick = { vm.onQueryChange(it) },
+                onPlay = playSpotify,
+                onPlayRelease = playSpotifyRelease,
+            )
             submitted == null || submitted != query.trim() -> Typing(
                 query = query,
                 suggestions = suggestions,
@@ -279,15 +327,29 @@ fun SearchScreen(
             )
             else -> Column {
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(SearchFilter.entries) { f ->
                         FilterChip(selected = f == filter, onClick = { vm.setFilter(f) }, label = { Text(f.label) })
                     }
                 }
-                Results(results, contentPadding, currentVideoId, isPlaying, onPlay, onPlayNext, onAddToQueue, onBrowse, vm::retry,
-                    more = moreResults, onLoadMore = vm::loadMore)
+                Results(
+                    state = results,
+                    contentPadding = contentPadding,
+                    currentVideoId = currentVideoId,
+                    isPlaying = isPlaying,
+                    onPlay = onPlay,
+                    onPlayNext = onPlayNext,
+                    onAddToQueue = onAddToQueue,
+                    onBrowse = onBrowse,
+                    onRetry = vm::retry,
+                    more = moreResults,
+                    onLoadMore = vm::loadMore,
+                    query = query,
+                    quickFilter = com.opentune.data.search.SearchEngine.QuickFilter.ALL,
+                    instantHits = emptyList(),
+                )
             }
         }
     }
@@ -460,71 +522,105 @@ private fun Results(
     onRetry: () -> Unit,
     more: MoreResults = MoreResults.NONE,
     onLoadMore: () -> Unit = {},
+    query: String = "",
+    quickFilter: com.opentune.data.search.SearchEngine.QuickFilter = com.opentune.data.search.SearchEngine.QuickFilter.ALL,
+    instantHits: List<com.opentune.data.search.SearchEngine.InstantHit> = emptyList(),
 ) {
     when (state) {
-        is UiState.Loading -> Column(Modifier.padding(top = 8.dp)) { repeat(8) { SongRowPlaceholder() } }
+        is UiState.Loading -> if (instantHits.isNotEmpty()) {
+            LazyColumn(state = rememberSearchListState(), contentPadding = contentPadding, modifier = Modifier.fillMaxSize().padding(top = 8.dp)) {
+                item(key = "inst-hdr") { LibraryHeading("Instant Library & Lyric Matches") }
+                items(instantHits, key = { "inst:${it.song.videoId}" }) { hit ->
+                    InstantHitRow(hit, query, hit.song.videoId == currentVideoId, isPlaying, { onPlay(hit.song) }, { onPlayNext(hit.song) }, { onAddToQueue(hit.song) })
+                }
+            }
+        } else {
+            Column(Modifier.padding(top = 8.dp)) { repeat(8) { SongRowPlaceholder() } }
+        }
         is UiState.Error -> Box(Modifier.fillMaxSize().padding(contentPadding), Alignment.Center) {
             ErrorState(state.message, onRetry)
         }
-        is UiState.Success -> if (state.data.isEmpty()) {
-            MessageState(ImageVector.vectorResource(AppIcons.SearchOff), "No results", Modifier.padding(top = 48.dp), message = "Try different words or another filter.")
-        } else {
-            // The mixed page comes back as one list; show it in sections the way
-            // YouTube Music does: songs, then artists, albums, playlists.
-            val sections = remember(state.data) { state.data.groupBy(::sectionOf).toList() }
-            val topSongs = remember(state.data) {
-                state.data.mapNotNull { r -> when (r) { is SearchResult.TopTrack -> r.song; is SearchResult.Track -> r.song; else -> null } }.take(3)
+        is UiState.Success -> {
+            val filtered = remember(state.data, quickFilter) {
+                when (quickFilter) {
+                    com.opentune.data.search.SearchEngine.QuickFilter.ALL -> state.data
+                    com.opentune.data.search.SearchEngine.QuickFilter.SHORT -> state.data.filter { r ->
+                        val s = (r as? SearchResult.TopTrack)?.song ?: (r as? SearchResult.Track)?.song
+                        s == null || com.opentune.data.search.SearchEngine.isShortTrack(s.durationText)
+                    }
+                    else -> emptyList()
+                }
             }
-            com.opentune.ui.components.PreloadCandidates("search", topSongs, immediate = true)
-            LazyColumn(state = rememberSearchListState(), contentPadding = contentPadding, modifier = Modifier.fillMaxSize().padding(top = 8.dp)) {
-                sections.forEach { (title, rows) ->
-                    if (sections.size > 1) {
-                        item(key = "h:$title") {
-                            Text(
-                                title,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.animateItem().padding(start = 20.dp, top = 16.dp, bottom = 4.dp),
-                            )
+            if (filtered.isEmpty() && instantHits.isEmpty()) {
+                MessageState(ImageVector.vectorResource(AppIcons.SearchOff), "No results", Modifier.padding(top = 48.dp), message = "Try different words or another filter.")
+            } else {
+                val sections = remember(filtered) { filtered.groupBy(::sectionOf).toList() }
+                val topSongs = remember(filtered) {
+                    filtered.mapNotNull { r -> when (r) { is SearchResult.TopTrack -> r.song; is SearchResult.Track -> r.song; else -> null } }.take(3)
+                }
+                com.opentune.ui.components.PreloadCandidates("search", topSongs, immediate = true)
+                LazyColumn(state = rememberSearchListState(), contentPadding = contentPadding, modifier = Modifier.fillMaxSize().padding(top = 8.dp)) {
+                    if (instantHits.isNotEmpty()) {
+                        item(key = "inst-hdr") { LibraryHeading("From Your Library & Lyrics") }
+                        items(instantHits, key = { "inst:${it.song.videoId}" }) { hit ->
+                            InstantHitRow(hit, query, hit.song.videoId == currentVideoId, isPlaying, { onPlay(hit.song) }, { onPlayNext(hit.song) }, { onAddToQueue(hit.song) })
                         }
                     }
-                    items(rows, key = { r ->
-                        when (r) {
-                            is SearchResult.TopTrack -> "t:${r.song.videoId}"
-                            is SearchResult.Track -> "v:${r.song.videoId}"
-                            is SearchResult.Browse -> "b:${r.item.browseId}"
-                        }
-                    }) { r ->
-                        Box(Modifier.animateItem()) {
-                            when (r) {
-                                is SearchResult.TopTrack -> TopResult(r.song, onPlay = { onPlay(r.song) }, isCurrent = r.song.videoId == currentVideoId)
-                                is SearchResult.Track -> SongListItem(
-                                    song = r.song,
-                                    onClick = { onPlay(r.song) },
-                                    isCurrent = r.song.videoId == currentVideoId,
-                                    isPlaying = isPlaying,
-                                    onPlayNext = { onPlayNext(r.song) },
-                                    onAddToQueue = { onAddToQueue(r.song) },
+                    sections.forEach { (title, rows) ->
+                        if (sections.size > 1 || instantHits.isNotEmpty()) {
+                            item(key = "h:$title") {
+                                Text(
+                                    title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.animateItem().padding(start = 20.dp, top = 16.dp, bottom = 4.dp),
                                 )
-                                is SearchResult.Browse -> BrowseRow(r.item, onClick = { onBrowse(r.item) })
+                            }
+                        }
+                        items(rows, key = { r ->
+                            when (r) {
+                                is SearchResult.TopTrack -> "t:${r.song.videoId}"
+                                is SearchResult.Track -> "v:${r.song.videoId}"
+                                is SearchResult.Browse -> "b:${r.item.browseId}"
+                            }
+                        }) { r ->
+                            Box(Modifier.animateItem()) {
+                                when (r) {
+                                    is SearchResult.TopTrack -> TopResult(
+                                        song = r.song,
+                                        query = query,
+                                        onPlay = { onPlay(r.song) },
+                                        onPlayNext = { onPlayNext(r.song) },
+                                        onAddToQueue = { onAddToQueue(r.song) },
+                                        isCurrent = r.song.videoId == currentVideoId,
+                                    )
+                                    is SearchResult.Track -> SongListItem(
+                                        song = r.song,
+                                        onClick = { onPlay(r.song) },
+                                        isCurrent = r.song.videoId == currentVideoId,
+                                        isPlaying = isPlaying,
+                                        onPlayNext = { onPlayNext(r.song) },
+                                        onAddToQueue = { onAddToQueue(r.song) },
+                                    )
+                                    is SearchResult.Browse -> BrowseRow(r.item, onClick = { onBrowse(r.item) })
+                                }
                             }
                         }
                     }
-                }
-                // The next page, asked for as the end of the list comes into view.
-                when (more) {
-                    MoreResults.MORE -> item(key = "more") {
-                        androidx.compose.runtime.LaunchedEffect(state.data.size) { onLoadMore() }
-                        SongRowPlaceholder()
-                    }
-                    MoreResults.LOADING -> item(key = "more") { SongRowPlaceholder() }
-                    MoreResults.FAILED -> item(key = "more-failed") {
-                        TextButton(onClick = onLoadMore, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                            Text("Couldn't load more results. Retry")
+                    when (more) {
+                        MoreResults.MORE -> item(key = "more") {
+                            androidx.compose.runtime.LaunchedEffect(state.data.size) { onLoadMore() }
+                            SongRowPlaceholder()
                         }
+                        MoreResults.LOADING -> item(key = "more") { SongRowPlaceholder() }
+                        MoreResults.FAILED -> item(key = "more-failed") {
+                            TextButton(onClick = onLoadMore, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                                Text("Couldn't load more results. Retry")
+                            }
+                        }
+                        MoreResults.NONE -> Unit
                     }
-                    MoreResults.NONE -> Unit
                 }
             }
         }
@@ -543,28 +639,132 @@ private fun sectionOf(r: SearchResult): String = when (r) {
 }
 
 @Composable
-private fun TopResult(song: Song, onPlay: () -> Unit, isCurrent: Boolean = false) {
+private fun highlightedMatch(text: String, query: String, accent: Color) =
+    androidx.compose.ui.text.buildAnnotatedString {
+        val ranges = com.opentune.data.search.SearchEngine.findMatchRanges(text, query)
+        if (ranges.isEmpty()) {
+            append(text)
+            return@buildAnnotatedString
+        }
+        var cursor = 0
+        val sorted = ranges.sortedBy { it.first }
+        for (r in sorted) {
+            if (r.first > cursor) append(text.substring(cursor, r.first))
+            if (r.last >= cursor) {
+                val start = maxOf(cursor, r.first)
+                val end = (r.last + 1).coerceAtMost(text.length)
+                if (end > start) {
+                    pushStyle(androidx.compose.ui.text.SpanStyle(color = accent, fontWeight = FontWeight.Bold))
+                    append(text.substring(start, end))
+                    pop()
+                }
+                cursor = end
+            }
+        }
+        if (cursor < text.length) append(text.substring(cursor))
+    }
+
+@Composable
+private fun InstantHitRow(
+    hit: com.opentune.data.search.SearchEngine.InstantHit,
+    query: String,
+    isCurrent: Boolean,
+    isPlaying: Boolean,
+    onPlay: () -> Unit,
+    onPlayNext: () -> Unit,
+    onAddToQueue: () -> Unit,
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onPlay)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Artwork(hit.song.thumbnailUrl.artworkAt(ROW_ART_PX), Modifier.size(52.dp), AppShapes.small)
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    highlightedMatch(hit.song.title, query, accent),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = if (isCurrent) accent else Color.Unspecified,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Surface(
+                    shape = CircleShape,
+                    color = accent.copy(alpha = 0.16f),
+                ) {
+                    Text(
+                        hit.sourceTag,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = accent,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                    )
+                }
+            }
+            Text(
+                hit.lyricSnippet?.let { "“$it” — ${hit.song.artist}" } ?: hit.song.artist,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        IconButton(onClick = onPlayNext, modifier = Modifier.size(36.dp)) {
+            Icon(ImageVector.vectorResource(AppIcons.PlaylistPlay), "Play next", Modifier.size(20.dp))
+        }
+    }
+}
+
+@Composable
+private fun TopResult(
+    song: Song,
+    query: String = "",
+    onPlay: () -> Unit,
+    onPlayNext: () -> Unit = {},
+    onAddToQueue: () -> Unit = {},
+    isCurrent: Boolean = false,
+) {
+    val accent = MaterialTheme.colorScheme.primary
     Surface(
         onClick = onPlay,
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.secondaryContainer,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).readyOnPress(song),
     ) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Artwork(song.thumbnailUrl.artworkAt(CARD_ART_PX), Modifier.size(84.dp), MaterialTheme.shapes.medium)
-            Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                Text("Top result", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.7f))
-                Text(
-                    song.title,
-                    style = MaterialTheme.typography.titleLarge,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    // The song that's playing reads in the accent, as it does in the rows.
-                    color = if (isCurrent) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Unspecified,
-                )
-                com.opentune.ui.components.SubtitleLine(song.artist, explicit = song.isExplicit == true, color = MaterialTheme.colorScheme.onSecondaryContainer)
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Artwork(song.thumbnailUrl.artworkAt(CARD_ART_PX), Modifier.size(84.dp), MaterialTheme.shapes.medium)
+                Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                    Text("TOP RESULT", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = accent)
+                    Text(
+                        highlightedMatch(song.title, query, accent),
+                        style = MaterialTheme.typography.titleLarge,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        color = if (isCurrent) accent else Color.Unspecified,
+                    )
+                    com.opentune.ui.components.SubtitleLine(song.artist, explicit = song.isExplicit == true, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                }
+                FilledIconButton(onClick = onPlay, modifier = Modifier.size(48.dp)) { Icon(ImageVector.vectorResource(AppIcons.PlayArrow), "Play") }
             }
-            FilledIconButton(onClick = onPlay, modifier = Modifier.size(48.dp)) { Icon(ImageVector.vectorResource(AppIcons.PlayArrow), "Play") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                androidx.compose.material3.AssistChip(
+                    onClick = onPlayNext,
+                    label = { Text("Play next", fontSize = 12.sp) },
+                    leadingIcon = { Icon(ImageVector.vectorResource(AppIcons.PlaylistPlay), null, Modifier.size(16.dp)) },
+                )
+                androidx.compose.material3.AssistChip(
+                    onClick = onAddToQueue,
+                    label = { Text("Add to queue", fontSize = 12.sp) },
+                    leadingIcon = { Icon(ImageVector.vectorResource(AppIcons.PlaylistAdd), null, Modifier.size(16.dp)) },
+                )
+            }
         }
     }
 }
@@ -690,15 +890,46 @@ private fun LibraryResults(
     onAddToQueue: (Song) -> Unit,
     onOpenList: (LibraryList) -> Unit,
 ) {
+    var lyricMatches by remember { mutableStateOf<List<Pair<Song, String>>>(emptyList()) }
+    androidx.compose.runtime.LaunchedEffect(query) {
+        val q = query.trim()
+        if (q.length < 3) {
+            lyricMatches = emptyList()
+            return@LaunchedEffect
+        }
+        val hits = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val raw = com.opentune.data.lyrics.LyricsRepository.searchCachedSnippets(q, limit = 8)
+            val librarySongs = (
+                com.opentune.data.library.LibraryStore.liked.value.map { it.toSong() } +
+                    com.opentune.data.library.LibraryStore.playlists.value.flatMap { p -> p.songs.map { it.toSong() } }
+            ).associateBy { it.videoId }
+            raw.mapNotNull { (id, line) -> librarySongs[id]?.let { it to line } }
+        }
+        lyricMatches = hits
+    }
     LazyColumn(state = rememberSearchListState(), contentPadding = contentPadding, modifier = Modifier.fillMaxSize()) {
         if (query.isNotBlank() && found != null && lists.isNotEmpty()) {
             item(key = "lib:lists") { LibraryHeading("Playlists") }
             items(lists, key = { "lib:${it.key}" }) { list -> LibraryListRow(list) { onOpenList(list) } }
             if (found.isNotEmpty()) item(key = "lib:songs") { LibraryHeading("Songs") }
         }
+        if (lyricMatches.isNotEmpty()) {
+            item(key = "lib:lyrics-head") { LibraryHeading("Lyric Matches") }
+            items(lyricMatches, key = { "lib:lyric:${it.first.videoId}" }) { (song, snippet) ->
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { onPlay(song) }
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                ) {
+                    Text(song.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("“$snippet” — ${song.artist}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
         when {
             query.isBlank() || found == null -> item { SourceHint("Search your playlists, liked songs, downloads and the songs in your Local Music folder.") }
-            found.isEmpty() && lists.isEmpty() -> item { SourceHint(com.opentune.i18n.Tr.f("Nothing in your library matches \"{0}\".", query.trim())) }
+            found.isEmpty() && lists.isEmpty() && lyricMatches.isEmpty() -> item { SourceHint(com.opentune.i18n.Tr.f("Nothing in your library matches \"{0}\".", query.trim())) }
             else -> items(found, key = { "lib:${it.videoId}" }) { song ->
                 SongListItem(
                     song = song,
@@ -808,6 +1039,118 @@ internal fun AddonRow(hit: AddonHit, onClick: () -> Unit) {
         }
         if (t.durationMs > 0) {
             val secs = t.durationMs / 1000
+            Text("%d:%02d".format(secs / 60, secs % 60), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, modifier = Modifier.padding(start = 10.dp))
+        }
+    }
+}
+
+@Composable
+private fun SpotifyResults(
+    query: String,
+    found: com.opentune.data.model.UiState<List<com.opentune.data.spotify.SpotifyCatalogSearch.TrackHit>>?,
+    releases: com.opentune.data.model.UiState<List<com.opentune.data.spotify.SpotifyCatalogSearch.NewReleaseHit>>?,
+    recent: List<String>,
+    contentPadding: PaddingValues,
+    onPick: (String) -> Unit,
+    onPlay: (com.opentune.data.spotify.SpotifyCatalogSearch.TrackHit) -> Unit,
+    onPlayRelease: (com.opentune.data.spotify.SpotifyCatalogSearch.NewReleaseHit) -> Unit,
+) {
+    LazyColumn(state = rememberSearchListState(), contentPadding = contentPadding, modifier = Modifier.fillMaxSize()) {
+        if (query.isBlank() || found == null) {
+            if (recent.isNotEmpty()) {
+                item {
+                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Recent searches", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                        TextButton(onClick = AppSettings::clearRecentSearches) { Text("Clear all") }
+                    }
+                }
+                items(recent.take(5), key = { "spr:$it" }) { q ->
+                    QueryRow(q, ImageVector.vectorResource(AppIcons.History), onClick = { onPick(q) }) {
+                        IconButton(onClick = { AppSettings.removeRecentSearch(q) }) { Icon(ImageVector.vectorResource(AppIcons.Close), "Remove") }
+                    }
+                }
+            }
+            item(key = "sp:rel:hdr") {
+                Text(
+                    "New releases on Spotify",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
+                )
+            }
+            when (releases) {
+                null, is com.opentune.data.model.UiState.Loading -> items(5, key = { "sprp$it" }) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        com.opentune.ui.components.Placeholder(Modifier.size(56.dp), AppShapes.small)
+                        Spacer(Modifier.width(14.dp))
+                        com.opentune.ui.components.Placeholder(Modifier.weight(1f).height(18.dp), AppShapes.extraSmall)
+                    }
+                }
+                is com.opentune.data.model.UiState.Error -> item {
+                    SourceHint("Search Spotify's catalog and play any song through Arhym's audio engine.")
+                }
+                is com.opentune.data.model.UiState.Success -> items(releases.data, key = { "sprel:${it.id}" }) { rel ->
+                    val colors = MaterialTheme.colorScheme
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onPlayRelease(rel) }.padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        com.opentune.ui.components.Artwork(rel.artworkUrl, Modifier.size(56.dp), AppShapes.small)
+                        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                            Text(rel.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                listOfNotNull(rel.artist, rel.releaseDate).joinToString(" · "),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Icon(ImageVector.vectorResource(AppIcons.PlayArrow), "Play", tint = colors.primary, modifier = Modifier.padding(start = 8.dp))
+                    }
+                }
+            }
+            return@LazyColumn
+        }
+        when (found) {
+            is com.opentune.data.model.UiState.Loading -> items(6, key = { "spp$it" }) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    com.opentune.ui.components.Placeholder(Modifier.size(56.dp), AppShapes.small)
+                    Spacer(Modifier.width(14.dp))
+                    com.opentune.ui.components.Placeholder(Modifier.weight(1f).height(18.dp), AppShapes.extraSmall)
+                }
+            }
+            is com.opentune.data.model.UiState.Error -> item { SourceHint(found.message) }
+            is com.opentune.data.model.UiState.Success ->
+                if (found.data.isEmpty()) item { SourceHint(com.opentune.i18n.Tr.f("No Spotify tracks found for \"{0}\".", query.trim())) }
+                else items(found.data, key = { "sph:${it.id}" }) { hit -> SpotifyHitRow(hit, onClick = { onPlay(hit) }) }
+        }
+    }
+}
+
+@Composable
+private fun SpotifyHitRow(
+    hit: com.opentune.data.spotify.SpotifyCatalogSearch.TrackHit,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        com.opentune.ui.components.Artwork(hit.artworkUrl, Modifier.size(56.dp), AppShapes.small)
+        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+            Text(hit.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                listOfNotNull(hit.artist, hit.album).joinToString(" · "),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (hit.durationMs > 0) {
+            val secs = hit.durationMs / 1000
             Text("%d:%02d".format(secs / 60, secs % 60), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, modifier = Modifier.padding(start = 10.dp))
         }
     }

@@ -50,6 +50,7 @@ class ConnectGroup(val secret: ByteArray) {
             val value = text?.trim() ?: return null
             val raw = when {
                 value.startsWith("opentune://connect/#") -> value.removePrefix("opentune://connect/#")
+                value.startsWith("arhym://connect/#") -> value.removePrefix("arhym://connect/#")
                 value.startsWith(WEB_PLAYER) -> WEB_SECRET.find(value)?.groupValues?.get(1).orEmpty()
                 "://" in value -> return null
                 else -> value

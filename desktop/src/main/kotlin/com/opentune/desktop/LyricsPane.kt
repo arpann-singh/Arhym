@@ -1,5 +1,10 @@
 package com.opentune.desktop
 
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.widthIn
@@ -131,7 +136,25 @@ internal fun LyricsPane(song: Song, modifier: Modifier = Modifier) {
         value = com.opentune.data.lyrics.LyricsTranslator.translate(lines, target).getOrDefault(emptyList())
     }
     val ui by AppSettings.ui.collectAsState()
-    Column(modifier) {
+    Column(
+        modifier.onPreviewKeyEvent { ev ->
+            if (ev.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && ev.isCtrlPressed) {
+                when (ev.key) {
+                    androidx.compose.ui.input.key.Key.Equals,
+                    androidx.compose.ui.input.key.Key.NumPadAdd -> {
+                        AppSettings.updateUi { it.copy(lyricsTextScale = (it.lyricsTextScale + 0.1f).coerceIn(0.75f, 1.85f)) }
+                        true
+                    }
+                    androidx.compose.ui.input.key.Key.Minus,
+                    androidx.compose.ui.input.key.Key.NumPadSubtract -> {
+                        AppSettings.updateUi { it.copy(lyricsTextScale = (it.lyricsTextScale - 0.1f).coerceIn(0.75f, 1.85f)) }
+                        true
+                    }
+                    else -> false
+                }
+            } else false
+        },
+    ) {
         LyricsHeader(song, lyrics, offset)
         // The lyrics fade in once found, rather than popping in over the spinner, as the web's do.
         androidx.compose.animation.AnimatedContent(
@@ -301,12 +324,7 @@ private fun LyricRow(line: LyricLine, active: Boolean, at: Long, translation: St
     val second = line.voice == VOICE_SECOND
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp)
-            // One layer that stays, its blur set as it's drawn (see PlayerLyricRow).
-            .graphicsLayer {
-                val r = soft.dp.toPx()
-                renderEffect = if (soft > 0.05f) androidx.compose.ui.graphics.BlurEffect(r, r, androidx.compose.ui.graphics.TileMode.Decal) else null
-                clip = false
-            },
+            .graphicsLayer { this.alpha = if (soft > 0.05f) (1f - soft * 0.25f).coerceIn(0.45f, 1f) else 1f },
         horizontalAlignment = if (second) Alignment.End else Alignment.Start,
     ) {
         val style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
@@ -429,7 +447,25 @@ internal fun PlayerLyricsPanel(song: Song, modifier: Modifier = Modifier, overri
         value = com.opentune.data.lyrics.LyricsTranslator.translate(lines, target).getOrDefault(emptyList())
     }
     val ui by AppSettings.ui.collectAsState()
-    Column(modifier) {
+    Column(
+        modifier.onPreviewKeyEvent { ev ->
+            if (ev.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && ev.isCtrlPressed) {
+                when (ev.key) {
+                    androidx.compose.ui.input.key.Key.Equals,
+                    androidx.compose.ui.input.key.Key.NumPadAdd -> {
+                        AppSettings.updateUi { it.copy(lyricsTextScale = (it.lyricsTextScale + 0.1f).coerceIn(0.75f, 1.85f)) }
+                        true
+                    }
+                    androidx.compose.ui.input.key.Key.Minus,
+                    androidx.compose.ui.input.key.Key.NumPadSubtract -> {
+                        AppSettings.updateUi { it.copy(lyricsTextScale = (it.lyricsTextScale - 0.1f).coerceIn(0.75f, 1.85f)) }
+                        true
+                    }
+                    else -> false
+                }
+            } else false
+        },
+    ) {
         androidx.compose.animation.AnimatedContent(
             when {
                 state is LyricsState.Loading -> 0
@@ -585,14 +621,7 @@ private fun PlayerLyricRow(
         Modifier.fillMaxWidth().clip(shape).background(fill).hoverable(hover)
             .clickable(interactionSource = hover, indication = null, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 6.dp)
-            // One layer that's always there, its blur set as it's drawn: adding and taking away
-            // the blur modifier as a line came near and went made a new layer each time, and
-            // one could keep a picture of what it showed before.
-            .graphicsLayer {
-                val r = soft.dp.toPx()
-                renderEffect = if (soft > 0.05f) androidx.compose.ui.graphics.BlurEffect(r, r, androidx.compose.ui.graphics.TileMode.Decal) else null
-                clip = false
-            },
+            .graphicsLayer { this.alpha = if (soft > 0.05f) (1f - soft * 0.25f).coerceIn(0.45f, 1f) else 1f },
         horizontalAlignment = if (second) Alignment.End else Alignment.Start,
     ) {
         val style = playerBigLyric(size)

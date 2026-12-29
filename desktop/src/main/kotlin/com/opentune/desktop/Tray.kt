@@ -30,10 +30,11 @@ internal fun ApplicationScope.TrayMenu(onShow: () -> Unit, onQuit: () -> Unit) {
     val index by Player.index.collectAsState()
     val playing by Player.playing.collectAsState()
     val mini by MiniWindow.open.collectAsState()
+    val keepPlaying by TrayPrefs.keepPlaying.collectAsState()
     val song = queue.getOrNull(index)
     Tray(
         icon = rememberLogo(Logo.APP),
-        tooltip = song?.let { "NepTune · ${it.title} · ${it.artist}" } ?: "NepTune",
+        tooltip = if (song != null) "${song.title} · ${song.artist} — Arhym" else "Arhym",
         onAction = onShow,
         menu = {
             song?.let { Item("${it.title} · ${it.artist}", enabled = false, onClick = {}) }
@@ -41,8 +42,10 @@ internal fun ApplicationScope.TrayMenu(onShow: () -> Unit, onQuit: () -> Unit) {
             Item("Next", enabled = song != null, onClick = Player::next)
             Item("Previous", enabled = song != null, onClick = Player::previous)
             Separator()
-            Item("Show NepTune", onClick = onShow)
+            Item("Show Arhym", onClick = onShow)
+            Item("Toggle Full Screen (F11)", onClick = { Shortcuts.ask(Shortcuts.Command.FULLSCREEN) })
             Item(if (mini) "Close the mini player" else "Mini player", onClick = MiniWindow::toggle)
+            Item(if (keepPlaying) "Play in background: On" else "Play in background: Off", onClick = { TrayPrefs.setKeepPlaying(!keepPlaying) })
             // A window that opens and stays black (an older Intel graphics driver) is still
             // running, so the start guard never moves it to another renderer. From here the
             // listener can, without the window: Software draws on any computer.

@@ -31,11 +31,11 @@ class OpenTuneApp : Application(), SingletonImageLoader.Factory {
                 // A cover on your own server is stored without credentials; sign it here.
                 add(coil3.map.Mapper<String, String> { data, _ -> if (Subsonic.isCoverRef(data)) Subsonic.resolveCover(data) else null })
             }
-            .memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.2).build() }
+            .memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.15).build() }
             .diskCache {
                 DiskCache.Builder()
                     .directory(context.cacheDir.resolve("image_cache").toOkioPath())
-                    .maxSizeBytes(100L * 1024 * 1024)
+                    .maxSizeBytes(64L * 1024 * 1024)
                     .build()
             }
             .crossfade(200)
@@ -68,33 +68,34 @@ class OpenTuneApp : Application(), SingletonImageLoader.Factory {
             com.opentune.data.telegram.Telegram.clientFactory = { com.opentune.telegram.TdlTelegramClient() }
         }
         com.opentune.data.Core.init(this)
-        // Tips at first use: which were seen, and none while the welcome is up.
-        com.opentune.data.tips.Tips.init(this)
-        com.opentune.data.tips.Tips.welcoming = {
-            com.opentune.data.settings.AppSettings.ui.value.welcome == com.opentune.data.settings.WelcomeState.DUE
-        }
-        // Settings › Equalizer › Each output its own: follows the output from now on.
-        com.opentune.playback.OutputEqualizer.start(this)
-        // A launcher icon that's no longer offered (Kitty, Chef, Ember) becomes Classic.
-        com.opentune.ui.settings.retireAppIcons(this)
-        // The icon's long-press shortcuts, published again only for a new version or language.
-        com.opentune.ui.LauncherShortcuts.update(this)
-        // The "What's this song?" widget's tap: the card over other apps, or the app, as allowed now.
-        com.opentune.widget.RecognizeWidget.refresh(this)
-        // Lyrics on widgets and floating over other apps; each does nothing until turned on.
-        com.opentune.lyrics.FloatingLyrics.install(this)
-        com.opentune.lyrics.LyricsOutside.install(this, com.opentune.widget.WidgetLyrics, com.opentune.lyrics.FloatingLyrics)
-        // Spotify's personal song radio, when Spotify is connected; the cookie stays with the WebView.
-        com.opentune.data.spotify.SpotifyWebPlayer.account = {
-            if (com.opentune.ui.spotify.SpotifyConnection.connected.value) com.opentune.ui.spotify.SpotifyConnection.cookie() else null
-        }
         // Last session's Home, shown at once and refreshed in the background.
-        // Kept under the country and language it was made for: opened somewhere else, Home is fetched afresh.
         MusicRepository.init(this)?.let { saved ->
             ScreenCache.put(com.opentune.ui.home.homeCacheKey(locale = MusicRepository.savedHomeLocale ?: MusicRepository.homeLocale()), saved, at = MusicRepository.homeSavedAt)
         }
         // After history, library, downloads and account: they tell an existing user from a new one.
         com.opentune.data.Welcome.settle(this)
+        // Defer non-UI-blocking app helpers off main thread startup.
+        Thread({
+            runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND) }
+            com.opentune.data.tips.Tips.init(this)
+            com.opentune.data.tips.Tips.welcoming = {
+                com.opentune.data.settings.AppSettings.ui.value.welcome == com.opentune.data.settings.WelcomeState.DUE
+            }
+            com.opentune.playback.OutputEqualizer.start(this)
+            com.opentune.ui.settings.retireAppIcons(this)
+            com.opentune.ui.LauncherShortcuts.update(this)
+            com.opentune.widget.RecognizeWidget.refresh(this)
+            com.opentune.lyrics.FloatingLyrics.install(this)
+            com.opentune.lyrics.LyricsOutside.install(this, com.opentune.widget.WidgetLyrics, com.opentune.lyrics.FloatingLyrics)
+            runCatching {
+                val budgetMb = com.opentune.data.settings.AppSettings.playback.value.cacheBudgetMb
+                com.opentune.data.library.CacheBudget.trimToLimit(cacheDir, budgetMb)
+            }
+            com.opentune.playback.AlarmScheduler.sync(this)
+            com.opentune.data.spotify.SpotifyWebPlayer.account = {
+                if (com.opentune.ui.spotify.SpotifyConnection.connected.value) com.opentune.ui.spotify.SpotifyConnection.cookie() else null
+            }
+        }, "arhym-app-bg").apply { isDaemon = true; start() }
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {

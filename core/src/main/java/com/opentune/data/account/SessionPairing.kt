@@ -133,7 +133,7 @@ class PairingOffer private constructor(
  * ticked it for this scan: `{discord?:{token}, lastfm?:{session,username,apiKey?,secret?}}`.
  * Never printed: [toString] names only what's inside.
  */
-class PairingExtras(val discord: Discord? = null, val lastFm: LastFm? = null) {
+class PairingExtras(val discord: Discord? = null, val lastFm: LastFm? = null, val connect: String? = null) {
     class Discord(val token: String)
 
     /**
@@ -143,11 +143,19 @@ class PairingExtras(val discord: Discord? = null, val lastFm: LastFm? = null) {
      */
     class LastFm(val session: String, val username: String, val apiKey: String? = null, val secret: String? = null)
 
-    val kinds: Set<String> get() = buildSet { if (discord != null) add(DISCORD); if (lastFm != null) add(LASTFM) }
-    val isEmpty: Boolean get() = discord == null && lastFm == null
+    val kinds: Set<String> get() = buildSet {
+        if (discord != null) add(DISCORD)
+        if (lastFm != null) add(LASTFM)
+        if (connect != null) add(CONNECT)
+    }
+    val isEmpty: Boolean get() = discord == null && lastFm == null && connect == null
 
     /** Just the ones among [allowed]. */
-    fun only(allowed: Set<String>) = PairingExtras(discord.takeIf { DISCORD in allowed }, lastFm.takeIf { LASTFM in allowed })
+    fun only(allowed: Set<String>) = PairingExtras(
+        discord.takeIf { DISCORD in allowed },
+        lastFm.takeIf { LASTFM in allowed },
+        connect.takeIf { CONNECT in allowed },
+    )
 
     fun encode(): ByteArray = buildJsonObject {
         discord?.let { putJsonObject(DISCORD) { put("token", it.token) } }
@@ -159,6 +167,7 @@ class PairingExtras(val discord: Discord? = null, val lastFm: LastFm? = null) {
                 l.secret?.let { put("secret", it) }
             }
         }
+        connect?.let { putJsonObject(CONNECT) { put("secret", it) } }
     }.toString().toByteArray(UTF_8)
 
     override fun toString() = "PairingExtras($kinds)"
@@ -166,10 +175,12 @@ class PairingExtras(val discord: Discord? = null, val lastFm: LastFm? = null) {
     companion object {
         const val DISCORD = "discord"
         const val LASTFM = "lastfm"
-        val KINDS = setOf(DISCORD, LASTFM)
+        const val CONNECT = "connect"
+        val KINDS = setOf(DISCORD, LASTFM, CONNECT)
 
         private val TOKEN = Regex("[A-Za-z0-9._-]{20,512}")
         private val KEY = Regex("[A-Za-z0-9_-]{1,128}")
+        private val CONNECT_SECRET = Regex("[A-Za-z0-9_-]{43}")
 
         /** The known kinds in a comma-separated hint. */
         fun kinds(hint: String?): Set<String> = hint.orEmpty().split(',').map { it.trim() }.filter { it in KINDS }.toSet()
@@ -185,7 +196,8 @@ class PairingExtras(val discord: Discord? = null, val lastFm: LastFm? = null) {
                 val user = l.text("username")?.trim()?.takeIf { it.length in 1..64 && it.none { c -> c.isISOControl() } } ?: return@let null
                 LastFm(session, user, l.text("apiKey")?.takeIf { KEY.matches(it) }, l.text("secret")?.takeIf { KEY.matches(it) })
             }
-            return PairingExtras(discord, lastFm)
+            val connect = (o[CONNECT] as? JsonObject)?.text("secret")?.takeIf { CONNECT_SECRET.matches(it) }
+            return PairingExtras(discord, lastFm, connect)
         }
     }
 }

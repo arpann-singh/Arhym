@@ -303,10 +303,18 @@ internal fun LockupArt(
 @Composable
 internal fun CoverFill(url: String?, modifier: Modifier) {
     val context = coil3.compose.LocalPlatformContext.current
+    val resolved = remember(url) { highResCover(url, 600) }
     coil3.compose.AsyncImage(
-        model = remember(url) { coil3.request.ImageRequest.Builder(context).data(com.opentune.data.subsonic.Subsonic.resolveCover(url)).crossfade(200).build() },
+        model = remember(resolved) {
+            coil3.request.ImageRequest.Builder(context)
+                .data(resolved)
+                .size(coil3.size.Size.ORIGINAL)
+                .crossfade(180)
+                .build()
+        },
         contentDescription = null,
         contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+        filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
         modifier = modifier,
     )
 }

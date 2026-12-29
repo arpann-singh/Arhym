@@ -1,5 +1,22 @@
 package com.opentune.desktop
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -55,9 +72,14 @@ internal sealed interface ChromeSearchHit {
 }
 
 internal object ChromeSearchHits {
-    /** YouTube Music's mixed search for what's typed so far, its first few rows of any kind. */
-    suspend fun quick(query: String): List<ChromeSearchHit> =
-        InnertubeParser.parseSearchPage(Innertube.search(query)).rows.mapNotNull { row ->
+    /** YouTube Music's mixed search for what's typed so far, cached for 5 minutes. */
+    suspend fun quick(query: String): List<ChromeSearchHit> {
+        val key = "quick:${query.trim().lowercase()}"
+        val rows = com.opentune.data.search.SearchEngine.getCachedResults(key)
+            ?: InnertubeParser.parseSearchPage(Innertube.search(query)).rows.also {
+                com.opentune.data.search.SearchEngine.putCachedResults(key, it)
+            }
+        return rows.mapNotNull { row ->
             when (row) {
                 is SearchResult.TopTrack -> ChromeSearchHit.Track(row.song)
                 is SearchResult.Track -> ChromeSearchHit.Track(row.song)
@@ -69,6 +91,7 @@ internal object ChromeSearchHits {
                 }
             }
         }.distinctBy { it.key }.take(6)
+    }
 
     /** Opens a result: a video plays, anything else opens its page. */
     fun open(item: ShelfItem, onOpenAny: (Any) -> Unit) {
@@ -231,3 +254,240 @@ internal fun ChromeItemResultRow(item: ShelfItem, kind: String? = null, onClick:
 @Composable
 @Suppress("UNUSED_PARAMETER")
 private fun resultType(size: Int, line: Int, weight: FontWeight = FontWeight.Normal) = Type.near(size, weight)
+
+internal fun desktopHighlightedMatch(text: String, query: String, accent: Color) =
+    androidx.compose.ui.text.buildAnnotatedString {
+        val ranges = com.opentune.data.search.SearchEngine.findMatchRanges(text, query)
+        if (ranges.isEmpty()) {
+            append(text)
+            return@buildAnnotatedString
+        }
+        var cursor = 0
+        for (r in ranges.sortedBy { it.first }) {
+            if (r.first > cursor) append(text.substring(cursor, r.first))
+            if (r.last >= cursor) {
+                val start = maxOf(cursor, r.first)
+                val end = (r.last + 1).coerceAtMost(text.length)
+                if (end > start) {
+                    pushStyle(androidx.compose.ui.text.SpanStyle(color = accent, fontWeight = FontWeight.Bold))
+                    append(text.substring(start, end))
+                    pop()
+                }
+                cursor = end
+            }
+        }
+        if (cursor < text.length) append(text.substring(cursor))
+    }
+
+/** Universal Ctrl+K Spotlight command palette with instant local/lyrics + online hits and keyboard nav. */
+@Composable
+internal fun SpotlightOverlay(
+    open: Boolean,
+    onDismiss: () -> Unit,
+    onOpenAny: (Any) -> Unit,
+) {
+    if (!open) return
+    var query by remember { mutableStateOf("") }
+    var selectedIdx by remember { mutableStateOf(0) }
+    var onlineHits by remember { mutableStateOf<List<ChromeSearchHit>>(emptyList()) }
+    val liked by LikedSongs.all.collectAsState()
+    val localSongs by LocalLibraryDesktop.songs.collectAsState()
+    val instantHits = remember(query, liked, localSongs) {
+        if (query.isBlank()) emptyList()
+        else {
+            val likedIds = liked.mapTo(HashSet()) { it.videoId }
+            com.opentune.data.search.SearchEngine.searchInstant(
+                rawQuery = query,
+                librarySongs = liked + localSongs,
+                likedIds = likedIds,
+                downloadedIds = localSongs.mapTo(HashSet()) { it.videoId },
+                limit = 5,
+            )
+        }
+    }
+    androidx.compose.runtime.LaunchedEffect(query) {
+        val q = query.trim()
+        if (q.length < 2) {
+            onlineHits = emptyList()
+            return@LaunchedEffect
+        }
+        kotlinx.coroutines.delay(220)
+        onlineHits = runCatching { ChromeSearchHits.quick(q) }.getOrDefault(emptyList())
+    }
+    val combinedCount = instantHits.size + onlineHits.size
+    androidx.compose.runtime.LaunchedEffect(combinedCount) {
+        if (selectedIdx >= combinedCount) selectedIdx = 0
+    }
+    val focusReq = remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.runtime.LaunchedEffect(open) {
+        if (open) runCatching { focusReq.requestFocus() }
+    }
+    val accent = MaterialTheme.colorScheme.primary
+    fun triggerAt(idx: Int, playNext: Boolean, addToQueue: Boolean) {
+        if (idx < instantHits.size) {
+            val s = instantHits[idx].song
+            when {
+                playNext -> { Player.playNext(listOf(s)); Notice.show("Playing next: ${s.title}") }
+                addToQueue -> { Player.addToQueue(listOf(s)); Notice.show("Added to queue: ${s.title}") }
+                else -> Player.startRadio(s)
+            }
+            onDismiss()
+        } else {
+            val oIdx = idx - instantHits.size
+            val hit = onlineHits.getOrNull(oIdx) ?: return
+            when (hit) {
+                is ChromeSearchHit.Track -> {
+                    when {
+                        playNext -> { Player.playNext(listOf(hit.song)); Notice.show("Playing next: ${hit.song.title}") }
+                        addToQueue -> { Player.addToQueue(listOf(hit.song)); Notice.show("Added to queue: ${hit.song.title}") }
+                        else -> Player.startRadio(hit.song)
+                    }
+                }
+                is ChromeSearchHit.Item -> ChromeSearchHits.open(hit.item, onOpenAny)
+            }
+            onDismiss()
+        }
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.58f))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss)
+            .padding(top = 72.dp),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        androidx.compose.material3.Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = Color(0xFF141519),
+            border = androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
+            modifier = Modifier
+                .widthIn(max = 640.dp)
+                .fillMaxWidth(0.9f)
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
+        ) {
+            Column(Modifier.padding(16.dp)) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.White.copy(alpha = 0.06f))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Glyph.Search, null, tint = accent, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Box(Modifier.weight(1f)) {
+                        if (query.isEmpty()) {
+                            Text(
+                                "Spotlight Search (artist:, offline:, lyrics:, or type song)…",
+                                color = ChromeInk.secondary(),
+                                style = Type.body,
+                            )
+                        }
+                        androidx.compose.foundation.text.BasicTextField(
+                            value = query,
+                            onValueChange = { query = it; selectedIdx = 0 },
+                            singleLine = true,
+                            textStyle = Type.body.copy(color = Color.White),
+                            cursorBrush = androidx.compose.ui.graphics.SolidColor(accent),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(focusReq)
+                                .onPreviewKeyEvent { ev ->
+                                    if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                    when (ev.key) {
+                                        Key.Escape -> { onDismiss(); true }
+                                        Key.DirectionDown -> {
+                                            if (combinedCount > 0) selectedIdx = (selectedIdx + 1) % combinedCount
+                                            true
+                                        }
+                                        Key.DirectionUp -> {
+                                            if (combinedCount > 0) selectedIdx = (selectedIdx - 1 + combinedCount) % combinedCount
+                                            true
+                                        }
+                                        Key.Enter, Key.NumPadEnter -> {
+                                            if (combinedCount > 0) {
+                                                triggerAt(
+                                                    selectedIdx,
+                                                    playNext = ev.isShiftPressed,
+                                                    addToQueue = ev.isCtrlPressed || ev.isMetaPressed,
+                                                )
+                                                true
+                                            } else false
+                                        }
+                                        else -> false
+                                    }
+                                },
+                        )
+                    }
+                    Text("ESC", fontSize = 10.sp, color = ChromeInk.secondary(), fontWeight = FontWeight.Bold)
+                }
+                if (combinedCount > 0) {
+                    Spacer(Modifier.height(10.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        instantHits.forEachIndexed { i, hit ->
+                            val sel = i == selectedIdx
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (sel) accent.copy(alpha = 0.22f) else Color.Transparent)
+                                    .clickable { triggerAt(i, false, false) }
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Artwork(hit.song.thumbnailUrl, Modifier.size(36.dp), RoundedCornerShape(6.dp))
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(desktopHighlightedMatch(hit.song.title, query, accent), maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color.White, style = Type.body)
+                                    Text(hit.lyricSnippet?.let { "“$it” — ${hit.song.artist}" } ?: hit.song.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, color = ChromeInk.secondary(), style = Type.caption)
+                                }
+                                Text(hit.sourceTag, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = accent, modifier = Modifier.padding(start = 8.dp))
+                            }
+                        }
+                        onlineHits.forEachIndexed { oi, hit ->
+                            val globalIdx = instantHits.size + oi
+                            val sel = globalIdx == selectedIdx
+                            val title = when (hit) {
+                                is ChromeSearchHit.Track -> hit.song.title
+                                is ChromeSearchHit.Item -> hit.item.title
+                            }
+                            val sub = when (hit) {
+                                is ChromeSearchHit.Track -> hit.song.artist
+                                is ChromeSearchHit.Item -> hit.item.subtitle
+                            }
+                            val thumb = when (hit) {
+                                is ChromeSearchHit.Track -> hit.song.thumbnailUrl
+                                is ChromeSearchHit.Item -> hit.item.thumbnailUrl
+                            }
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (sel) accent.copy(alpha = 0.22f) else Color.Transparent)
+                                    .clickable { triggerAt(globalIdx, false, false) }
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Artwork(thumb, Modifier.size(36.dp), RoundedCornerShape(6.dp))
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(desktopHighlightedMatch(title, query, accent), maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color.White, style = Type.body)
+                                    Text(sub, maxLines = 1, overflow = TextOverflow.Ellipsis, color = ChromeInk.secondary(), style = Type.caption)
+                                }
+                                Text("YT", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = ChromeInk.secondary(), modifier = Modifier.padding(start = 8.dp))
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "↑↓ Navigate  •  Enter Play  •  Shift+Enter Play Next  •  Ctrl+Enter Queue",
+                        fontSize = 11.sp,
+                        color = ChromeInk.secondary(),
+                    )
+                }
+            }
+        }
+    }
+}

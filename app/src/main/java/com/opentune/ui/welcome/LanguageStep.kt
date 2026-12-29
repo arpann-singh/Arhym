@@ -170,12 +170,35 @@ internal fun LanguageStep(
         modifier = Modifier.fillMaxSize(),
     ) {
         item(span = { GridItemSpan(maxLineSpan) }, key = "title", contentType = "title") {
-            // The grid's own padding already holds half the title's margin.
-            StepTitle(
-                "Choose your language",
-                "NepTune's words and the music it suggests follow it. You can change it any time in Settings.",
-                horizontal = 12.dp,
-            )
+            val scheme = MaterialTheme.colorScheme
+            Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.padding(bottom = 14.dp),
+                ) {
+                    Box(
+                        Modifier.size(48.dp).clip(AppShapes.medium).background(scheme.primaryContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        androidx.compose.foundation.Image(
+                            androidx.compose.ui.res.painterResource(com.opentune.R.drawable.ic_launcher_foreground),
+                            contentDescription = "Arhym",
+                            colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(scheme.onPrimaryContainer),
+                            modifier = Modifier.size(44.dp),
+                        )
+                    }
+                    Column {
+                        Text("Arhym", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        Text("Your Sound, Your Rhythm", style = MaterialTheme.typography.labelLarge, color = scheme.primary)
+                    }
+                }
+                StepTitle(
+                    "Choose your language",
+                    "Arhym's words and the music it suggests follow it. You can change it any time in Settings.",
+                    horizontal = 0.dp,
+                )
+            }
         }
         items(options, key = { it.name }, contentType = { "language" }) { language ->
             val selected = language == chosen

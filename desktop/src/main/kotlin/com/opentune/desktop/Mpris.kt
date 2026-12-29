@@ -45,7 +45,7 @@ interface MprisPlayer : DBusInterface {
  */
 internal object Mpris : MediaControls.Backend {
     override val name = "MPRIS"
-    const val BUS_NAME = "org.mpris.MediaPlayer2.opentune"
+    const val BUS_NAME = "org.mpris.MediaPlayer2.arhym"
     const val PATH = "/org/mpris/MediaPlayer2"
     private const val ROOT = "org.mpris.MediaPlayer2"
     private const val PLAYER = "org.mpris.MediaPlayer2.Player"
@@ -123,7 +123,7 @@ internal object Mpris : MediaControls.Backend {
             "CanQuit" to Variant(false),
             "CanRaise" to Variant(true),
             "HasTrackList" to Variant(false),
-            "Identity" to Variant("NepTune"),
+            "Identity" to Variant("Arhym"),
             "DesktopEntry" to Variant("opentune"),
             "SupportedUriSchemes" to Variant(arrayOf("opentune")),
             "SupportedMimeTypes" to Variant(arrayOf<String>(), "as"),

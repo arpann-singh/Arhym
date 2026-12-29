@@ -201,19 +201,14 @@ fun AppRoot(vm: PlayerViewModel) {
     val appContext = androidx.compose.ui.platform.LocalContext.current
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
     val leaveFocusGuard = com.opentune.ui.components.rememberLeaveFocusGuard()
-    var update by remember { mutableStateOf<com.opentune.data.UpdateCheck.Release?>(null) }
+    var update: com.opentune.data.UpdateCheck.Release? = null
     LaunchedEffect(lifecycle) {
         lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
             com.opentune.data.Usage.active()
-            com.opentune.ui.components.Support.usedToday(appContext)
             // The opening comes first: these checks wait a few seconds, so they
             // never compete with the first frames and the entry motion.
             kotlinx.coroutines.delay(3_000)
             while (true) {
-                if (com.opentune.data.settings.AppSettings.ui.value.checkForUpdates && update == null) {
-                    update = com.opentune.data.UpdateCheck.checkIfDue(appContext)
-                }
-                com.opentune.data.config.RemoteConfig.refresh()
                 com.opentune.data.addons.AddonRefresh.refresh()
                 kotlinx.coroutines.delay(5 * 60 * 1000L)
             }
@@ -225,34 +220,8 @@ fun AppRoot(vm: PlayerViewModel) {
     if (whatsNew.isNotEmpty() && update == null) {
         com.opentune.ui.components.WhatsNewSheet(whatsNew, com.opentune.BuildConfig.VERSION_NAME, onDismiss = { whatsNew = emptyList() })
     }
-    // Once a month each, after some days of use, a GitHub star or Discord invitation,
-    // sliding up above the dock; never over an update or What's new, and not
-    // straight after opening.
-    var invite by remember { mutableStateOf<com.opentune.ui.components.Support.Invite?>(null) }
-    var askStar by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        kotlinx.coroutines.delay(45_000)
-        invite = com.opentune.ui.components.Support.due(appContext)
-        askStar = invite != null
-    }
-    val starCard: @Composable () -> Unit = {
-        val runtime by com.opentune.data.config.RemoteConfig.state.collectAsState()
-        androidx.compose.animation.AnimatedVisibility(
-            visible = askStar && runtime.communityPrompts && !playerOpen && update == null && whatsNew.isEmpty(),
-            enter = androidx.compose.animation.slideInVertically(spring(dampingRatio = 0.8f, stiffness = 300f)) { it } + fadeIn(),
-            exit = androidx.compose.animation.slideOutVertically(tween(220)) { it } + fadeOut(tween(180)),
-        ) {
-            invite?.let { com.opentune.ui.components.InviteCard(it, onDismiss = { askStar = false }) }
-        }
-    }
+    val starCard: @Composable () -> Unit = {}
     if (update == null) com.opentune.ui.connect.AccountSyncAsk()
-    update?.let { r ->
-        com.opentune.ui.settings.UpdateDialog(
-            r,
-            onDismiss = { update = null },
-            onNotNow = { shown -> com.opentune.data.UpdateCheck.skip(appContext, shown.version); update = null },
-        )
-    }
     // An AerTune add link (opentune://add-source?url=...): the install sheet floats over
     // whatever page is showing — in the app, wherever the listener is.
     var addSourceLink by remember { mutableStateOf<String?>(null) }
@@ -260,10 +229,31 @@ fun AppRoot(vm: PlayerViewModel) {
         com.opentune.ui.settings.AddSourceSheet(link, onClose = { addSourceLink = null })
     }
 
-    // The opening animation, once per launch: the app comes forward out of
+    // The opening animation, every time the app is opened: the app comes forward out of
     // the mark as the screen dives into it.
-    var opening by remember { mutableStateOf(!com.opentune.ui.components.Opening.played && chromeUi.openingAnimation && !chromeUi.reduceAnimation) }
+    var opening by remember { mutableStateOf(chromeUi.openingAnimation && !chromeUi.reduceAnimation) }
     var dive by remember { androidx.compose.runtime.mutableFloatStateOf(if (opening) 0f else 1f) }
+    var openEpoch by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    var wasStopped by remember { mutableStateOf(false) }
+    androidx.compose.runtime.DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> wasStopped = true
+                androidx.lifecycle.Lifecycle.Event.ON_START -> if (wasStopped) {
+                    wasStopped = false
+                    val latestUi = com.opentune.data.settings.AppSettings.ui.value
+                    if (latestUi.openingAnimation && !latestUi.reduceAnimation) {
+                        dive = 0f
+                        openEpoch++
+                        opening = true
+                    }
+                }
+                else -> Unit
+            }
+        }
+        lifecycle.lifecycle.addObserver(observer)
+        onDispose { lifecycle.lifecycle.removeObserver(observer) }
+    }
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
@@ -749,13 +739,37 @@ fun AppRoot(vm: PlayerViewModel) {
             reduceMotion = chromeUi.reduceAnimation,
             onOnline = { com.opentune.ui.spotify.SpotifyConnection.retryFailedSync() },
         ) {
+            val graphite = com.opentune.ui.theme.LocalGraphiteTheme.current
+            val velvet = com.opentune.ui.theme.LocalVelvetTheme.current
             Box(
                 Modifier.fillMaxSize()
                     .then(leaveFocusGuard)
                     .then(if (sampled) Modifier.layerBackdrop(backdrop) else Modifier)
                     // Painted inside the recorded layer: a see-through backdrop would let
                     // the sharp page show through the glass instead of the blurred copy.
-                    .background(MaterialTheme.colorScheme.background)
+                    .then(
+                        when {
+                            velvet -> with(com.opentune.ui.theme.VelvetColors) {
+                                Modifier.background(
+                                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                                        0f to BgTop,
+                                        0.5f to BgMid,
+                                        1f to BgBottom,
+                                    )
+                                )
+                            }
+                            graphite -> with(com.opentune.ui.theme.GraphiteColors) {
+                                Modifier.background(
+                                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                                        0f to BgTop,
+                                        0.45f to BgMid,
+                                        1f to BgBottom,
+                                    )
+                                )
+                            }
+                            else -> Modifier.background(MaterialTheme.colorScheme.background)
+                        }
+                    )
                     .hazeSource(haze)
                     .nestedScroll(chromeScroll)
                     // The tip that's up goes at the first touch anywhere; the touch still does its own thing.
@@ -1252,7 +1266,9 @@ fun AppRoot(vm: PlayerViewModel) {
         }
     }
     if (opening) {
-        com.opentune.ui.components.OpeningReveal(onDive = { dive = it }, onDone = { opening = false; dive = 1f })
+        androidx.compose.runtime.key(openEpoch) {
+            com.opentune.ui.components.OpeningReveal(onDive = { dive = it }, onDone = { opening = false; dive = 1f })
+        }
     }
 }
 

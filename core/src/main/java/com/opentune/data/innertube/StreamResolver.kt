@@ -301,7 +301,7 @@ object StreamResolver {
      * four-second start into twenty-six; at five, the same stall costs about
      * six seconds all in.
      */
-    private const val EXTRACTOR_TIMEOUT_SECONDS = 5L
+    private const val EXTRACTOR_TIMEOUT_SECONDS = 3L
 
     /**
      * @return a directly streamable URL that has been proven to serve bytes,
@@ -2108,7 +2108,7 @@ object StreamResolver {
             .build()
     }
 
-    private const val PROBE_TIMEOUT_SECONDS = 6L
+    private const val PROBE_TIMEOUT_SECONDS = 3L
 
     /**
      * How much the probe asks for, in one range.
@@ -2554,10 +2554,10 @@ object StreamResolver {
     private const val ENGINE_RETRY_MS = 10 * 60 * 1000L
 
     /** Client variants InnerTubeX may try per track before the other engine is asked. */
-    private const val INNERTUBEX_ATTEMPTS = 3
+    private const val INNERTUBEX_ATTEMPTS = 2
 
     /** A cold InnerTubeX start (player solve plus BotGuard) runs to several seconds. */
-    private const val INNERTUBEX_TIMEOUT_MS = 15_000L
+    private const val INNERTUBEX_TIMEOUT_MS = 4_500L
 
     /** Long enough for a freshly minted visitor id to be worth anything, short enough not to be felt. */
     private const val DOWNLOAD_RETRY_MS = 500L

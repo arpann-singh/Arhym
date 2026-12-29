@@ -27,6 +27,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -55,6 +56,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.IconButton
 import com.opentune.ui.theme.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -456,6 +459,7 @@ fun PlayerLayout(
     } else listsShown.value
 
     var showRemix by remember { mutableStateOf(false) }
+    var showQuickAudio by remember { mutableStateOf(false) }
     var showSpeed by remember { mutableStateOf(false) }
     var showCast by remember { mutableStateOf(false) }
     var showOutput by remember { mutableStateOf(false) }
@@ -1240,44 +1244,54 @@ fun PlayerLayout(
             ) {
                 // The backdrop is the layer the player's Liquid Glass bends.
                 Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
-                    PlayerBackdrop(
-                        theme.playerBackground,
-                        current.thumbnailUrl,
-                        Modifier.fillMaxSize(),
-                        animate = !state.ui.reduceAnimation && !state.ui.stillBackdrops,
-                        // While it flies the cover is drawn by the flight, not here as well.
-                        // The music video sits in its own box in the cover's place, over the plain backdrop.
-                        fullCover = fullStyle,
-                        // Not built once the video's box has settled over it; while the box grows out
-                        // of it or back into it, it fades on the same clock.
-                        fullCoverArt = styleCoverBuilt,
-                        fullCoverAlpha = { if (videoBox) 1f - videoMorph.value else 1f },
-                        fullCoverVisible = { fullCover && !flight.active },
-                        artworkMotion = artworkMotion,
-                        fullCoverBottom = with(LocalDensity.current) {
-                            coverBottomPx.takeIf { it > 0f }?.toDp()
-                        },
-                        movingCover = state.ui.movingCover && !state.ui.reduceAnimation,
-                        playing = state.isPlaying,
-                        canvasPlaying = state.isSounding,
-                        change = if (state.ui.reduceAnimation) com.opentune.data.settings.CoverChange.FADE else state.ui.coverChange,
-                        index = state.currentIndex,
-                        songId = current.videoId,
-                        canvas = state.canvasVideo.takeIf { !state.videoMode },
-                        video = state.coverVideo,
-                        titleTop = with(LocalDensity.current) {
-                            bigTitle?.top?.takeIf { it > 0f }?.toDp()
-                        },
-                        // Lyrics and the queue are read over the whole page, so the Canvas frosts top to bottom.
-                        canvasBehindText = pane != Pane.COVER,
-                        onCanvasDrawn = { canvasDrawn = it },
-                    )
+                    when {
+                        style == PlayerStyle.VELVET_ARC || theme.velvetArc ->
+                            Box(Modifier.fillMaxSize().then(with(com.opentune.ui.theme.VelvetColors) {
+                                Modifier.background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to BgTop, 0.5f to BgMid, 1f to BgBottom))
+                            }))
+                        style == PlayerStyle.CLICK_WHEEL || theme.graphiteClassic ->
+                            Box(Modifier.fillMaxSize().then(with(com.opentune.ui.theme.GraphiteColors) {
+                                Modifier.background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to BgTop, 0.45f to BgMid, 1f to BgBottom))
+                            }))
+                        else -> PlayerBackdrop(
+                            theme.playerBackground,
+                            current.thumbnailUrl,
+                            Modifier.fillMaxSize(),
+                            animate = !state.ui.reduceAnimation && !state.ui.stillBackdrops,
+                            // While it flies the cover is drawn by the flight, not here as well.
+                            // The music video sits in its own box in the cover's place, over the plain backdrop.
+                            fullCover = fullStyle,
+                            // Not built once the video's box has settled over it; while the box grows out
+                            // of it or back into it, it fades on the same clock.
+                            fullCoverArt = styleCoverBuilt,
+                            fullCoverAlpha = { if (videoBox) 1f - videoMorph.value else 1f },
+                            fullCoverVisible = { fullCover && !flight.active },
+                            artworkMotion = artworkMotion,
+                            fullCoverBottom = with(LocalDensity.current) {
+                                coverBottomPx.takeIf { it > 0f }?.toDp()
+                            },
+                            movingCover = state.ui.movingCover && !state.ui.reduceAnimation,
+                            playing = state.isPlaying,
+                            canvasPlaying = state.isSounding,
+                            change = if (state.ui.reduceAnimation) com.opentune.data.settings.CoverChange.FADE else state.ui.coverChange,
+                            index = state.currentIndex,
+                            songId = current.videoId,
+                            canvas = state.canvasVideo.takeIf { !state.videoMode },
+                            video = state.coverVideo,
+                            titleTop = with(LocalDensity.current) {
+                                bigTitle?.top?.takeIf { it > 0f }?.toDp()
+                            },
+                            // Lyrics and the queue are read over the whole page, so the Canvas frosts top to bottom.
+                            canvasBehindText = pane != Pane.COVER,
+                            onCanvasDrawn = { canvasDrawn = it },
+                        )
+                    }
                 }
 
 
                 // Behind the lyrics, the cover's colours drift slowly.
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = pane == Pane.LYRICS && !landscape && !amoled && !apple,
+                    visible = pane == Pane.LYRICS && !landscape && !amoled && !apple && !theme.velvetArc && style != PlayerStyle.VELVET_ARC && !theme.graphiteClassic && style != PlayerStyle.CLICK_WHEEL,
                     enter = fadeIn(tween(220)),
                     exit = fadeOut(tween(180)),
                     modifier = Modifier.fillMaxSize(),
@@ -1363,6 +1377,50 @@ fun PlayerLayout(
                                     )
                                 }
                             },
+                        )
+                    } else if (style == PlayerStyle.CLICK_WHEEL && pane == Pane.COVER && !videoTakeover) {
+                        ClickWheelPlayerPane(
+                            song = current,
+                            isPlaying = state.isPlaying,
+                            isBuffering = state.isBuffering,
+                            shuffleMode = state.shuffleMode,
+                            position = position,
+                            durationMs = state.durationMs,
+                            actions = actions,
+                            onOpenMenu = { showMenu = true },
+                            onOpenLyrics = {
+                                returnPane = null
+                                paneName = Pane.LYRICS.name
+                            },
+                            onOpenQueue = {
+                                returnPane = null
+                                paneName = Pane.QUEUE.name
+                            },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else if (style == PlayerStyle.VELVET_ARC && pane == Pane.COVER && !videoTakeover) {
+                        VelvetArcPlayerPane(
+                            song = current,
+                            isPlaying = state.isPlaying,
+                            isBuffering = state.isBuffering,
+                            isLiked = isLiked,
+                            repeatMode = state.repeatMode,
+                            reduceAnimation = state.ui.reduceAnimation,
+                            lyrics = (state.lyrics as? LyricsState.Found)?.lyrics,
+                            position = position,
+                            durationMs = state.durationMs,
+                            actions = actions,
+                            onToggleLike = { LibraryStore.setLiked(current, !isLiked) },
+                            onOpenMenu = { showMenu = true },
+                            onOpenLyrics = {
+                                returnPane = null
+                                paneName = Pane.LYRICS.name
+                            },
+                            onOpenQueue = {
+                                returnPane = null
+                                paneName = Pane.QUEUE.name
+                            },
+                            modifier = Modifier.fillMaxSize(),
                         )
                     } else Column(
                         Modifier.fillMaxSize()
@@ -1681,7 +1739,7 @@ fun PlayerLayout(
                                                         change = if (state.ui.reduceAnimation) com.opentune.data.settings.CoverChange.FADE else state.ui.coverChange,
                                                         index = state.currentIndex,
                                                         onSeekBy = seekBy.takeIf { state.ui.doubleTapSeek },
-                                                        glow = state.ui.coverGlow && !state.ui.reduceAnimation && !amoled && !apple,
+                                                        glow = state.ui.coverGlow && !state.ui.reduceAnimation && !amoled,
                                                         position = position,
                                                         video = state.coverVideo,
                                                         musicVideo = styleVideo,
@@ -1919,31 +1977,86 @@ fun PlayerLayout(
                                                     val lyricsClock = remember(lyricsPosition) {
                                                         { if (parkedNow) lyricsPosition() / HIDDEN_LYRICS_STEP_MS * HIDDEN_LYRICS_STEP_MS else lyricsPosition() }
                                                     }
-                                                    LyricsView(
-                                                        state.lyrics,
-                                                        lyricsClock,
-                                                        onSeek = {
-                                                            actions.seekTo(
-                                                                (it - offsetMs).coerceAtLeast(
-                                                                    0
+                                                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                                                        LyricsView(
+                                                            state.lyrics,
+                                                            lyricsClock,
+                                                            onSeek = {
+                                                                actions.seekTo(
+                                                                    (it - offsetMs).coerceAtLeast(
+                                                                        0
+                                                                    )
                                                                 )
-                                                            )
-                                                        },
-                                                        modifier = Modifier.weight(1f).fillMaxWidth()
-                                                            .nestedScroll(lyricsScroll)
-                                                            .focusIn(!state.ui.reduceAnimation),
-                                                        reach = listLyrics,
-                                                        synced = state.ui.syncedLyrics,
-                                                        blur = state.ui.blurLyrics,
-                                                        shareSong = current,
-                                                        shareCanvas = state.canvasVideo,
-                                                        shareMotion = state.coverVideo,
-                                                        shareOffsetMs = offsetMs,
-                                                        onSyncLine = syncLine,
-                                                        playing = lyricsPlaying,
-                                                        seeks = lyricsSeeks,
-                                                        controlsVisible = !controlsHidden,
-                                                    )
+                                                            },
+                                                            modifier = Modifier.fillMaxSize()
+                                                                .nestedScroll(lyricsScroll)
+                                                                .focusIn(!state.ui.reduceAnimation),
+                                                            reach = listLyrics,
+                                                            synced = state.ui.syncedLyrics,
+                                                            blur = state.ui.blurLyrics,
+                                                            shareSong = current,
+                                                            shareCanvas = state.canvasVideo,
+                                                            shareMotion = state.coverVideo,
+                                                            shareOffsetMs = offsetMs,
+                                                            onSyncLine = syncLine,
+                                                            playing = lyricsPlaying,
+                                                            seeks = lyricsSeeks,
+                                                            controlsVisible = !controlsHidden,
+                                                        )
+                                                        if (apple && state.ui.lyricsFloatingPills && !hidden) {
+                                                            Column(
+                                                                Modifier
+                                                                    .align(Alignment.CenterEnd)
+                                                                    .padding(end = 2.dp),
+                                                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                                            ) {
+                                                                if (com.opentune.data.lyrics.Romanizer.available) {
+                                                                    Box(
+                                                                        Modifier
+                                                                            .size(40.dp)
+                                                                            .clip(CircleShape)
+                                                                            .background(
+                                                                                if (lyricsSettings.romanize) Color.White.copy(alpha = 0.28f)
+                                                                                else Color.White.copy(alpha = 0.14f)
+                                                                            )
+                                                                            .border(1.dp, Color.White.copy(alpha = 0.3f), CircleShape)
+                                                                            .clickable {
+                                                                                val next = !lyricsSettings.romanize
+                                                                                AppSettings.updateLyrics { it.copy(romanize = next) }
+                                                                                com.opentune.data.Pills.info(if (next) "Romanized lyrics on" else "Romanized lyrics off")
+                                                                            },
+                                                                        contentAlignment = Alignment.Center,
+                                                                    ) {
+                                                                        Icon(
+                                                                            ImageVector.vectorResource(AppIcons.Translate),
+                                                                            "Romanize lyrics",
+                                                                            Modifier.size(19.dp),
+                                                                            tint = Color.White,
+                                                                        )
+                                                                    }
+                                                                }
+                                                                Box(
+                                                                    Modifier
+                                                                        .size(40.dp)
+                                                                        .clip(CircleShape)
+                                                                        .background(
+                                                                            if (offsetMs != 0L) Color.White.copy(alpha = 0.28f)
+                                                                            else Color.White.copy(alpha = 0.14f)
+                                                                        )
+                                                                        .border(1.dp, Color.White.copy(alpha = 0.3f), CircleShape)
+                                                                        .clickable { showOffset = true },
+                                                                    contentAlignment = Alignment.Center,
+                                                                ) {
+                                                                    Icon(
+                                                                        ImageVector.vectorResource(AppIcons.Tune),
+                                                                        "Lyrics sync offset",
+                                                                        Modifier.size(19.dp),
+                                                                        tint = Color.White,
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
+                                                    }
                                                 } else {
                                                     Text(
                                                         com.opentune.ui.theme.tr("Queue"),
@@ -2210,7 +2323,80 @@ fun PlayerLayout(
                                                 )
                                             }
                                         }
-                                        PlayerControls(
+                                        if (apple && state.ui.playerGlassTransport && !isEpisode) {
+                                            val haptics = com.opentune.ui.components.rememberHaptics()
+                                            Row(
+                                                Modifier.fillMaxWidth().padding(vertical = 8.dp).swipeRegion(swipeRegions, "transport buttons"),
+                                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                val shuffleOn = state.shuffleMode != com.opentune.playback.ShuffleMode.OFF
+                                                IconButton(onClick = { haptics.tick(); actions.toggleShuffle() }) {
+                                                    Icon(
+                                                        ImageVector.vectorResource(AppIcons.Shuffle),
+                                                        "Shuffle",
+                                                        Modifier.size(22.dp),
+                                                        tint = if (shuffleOn) Color.White else Color.White.copy(alpha = 0.62f),
+                                                    )
+                                                }
+                                                GlassBloomCircle(
+                                                    size = 50.dp,
+                                                    restAlpha = 0.16f,
+                                                    onClick = { haptics.pattern(com.opentune.ui.components.Haptics.Pattern.PREVIOUS); actions.previous() },
+                                                ) {
+                                                    Icon(
+                                                        ImageVector.vectorResource(AppIcons.SkipPrevious),
+                                                        "Previous",
+                                                        Modifier.size(26.dp),
+                                                        tint = Color.White,
+                                                    )
+                                                }
+                                                GlassBloomCircle(
+                                                    size = 66.dp,
+                                                    restAlpha = 0.22f,
+                                                    onClick = { haptics.pattern(com.opentune.ui.components.Haptics.Pattern.PLAY); actions.togglePlay() },
+                                                ) {
+                                                    if (state.isBuffering) {
+                                                        CircularProgressIndicator(
+                                                            Modifier.size(24.dp),
+                                                            strokeWidth = 2.5.dp,
+                                                            color = Color.White,
+                                                        )
+                                                    } else {
+                                                        Icon(
+                                                            ImageVector.vectorResource(if (state.isPlaying) AppIcons.Pause else AppIcons.PlayArrow),
+                                                            if (state.isPlaying) "Pause" else "Play",
+                                                            Modifier.size(34.dp),
+                                                            tint = Color.White,
+                                                        )
+                                                    }
+                                                }
+                                                GlassBloomCircle(
+                                                    size = 50.dp,
+                                                    restAlpha = 0.16f,
+                                                    enabled = state.hasNext,
+                                                    onClick = { haptics.pattern(com.opentune.ui.components.Haptics.Pattern.NEXT); actions.next() },
+                                                ) {
+                                                    Icon(
+                                                        ImageVector.vectorResource(AppIcons.SkipNext),
+                                                        "Next",
+                                                        Modifier.size(26.dp),
+                                                        tint = if (state.hasNext) Color.White else Color.White.copy(alpha = 0.4f),
+                                                    )
+                                                }
+                                                val repeatOn = state.repeatMode != androidx.media3.common.Player.REPEAT_MODE_OFF
+                                                IconButton(onClick = { haptics.tick(); actions.cycleRepeat() }) {
+                                                    Icon(
+                                                        ImageVector.vectorResource(
+                                                            if (state.repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE) AppIcons.RepeatOne else AppIcons.Repeat
+                                                        ),
+                                                        "Repeat",
+                                                        Modifier.size(22.dp),
+                                                        tint = if (repeatOn) Color.White else Color.White.copy(alpha = 0.62f),
+                                                    )
+                                                }
+                                            }
+                                        } else PlayerControls(
                                             modifier = Modifier.swipeRegion(swipeRegions, "transport buttons"),
                                             isPlaying = state.isPlaying,
                                             isBuffering = state.isBuffering,
@@ -2218,8 +2404,7 @@ fun PlayerLayout(
                                             onTogglePlay = actions.togglePlay,
                                             onNext = actions.next,
                                             onPrevious = actions.previous,
-                                            // Apple Music's bare glyphs, whatever buttons are chosen for the other layouts.
-                                            style = if (apple) com.opentune.data.settings.ControlStyle.BLOOM else state.ui.controlStyle,
+                                            style = state.ui.controlStyle,
                                             animate = !state.ui.reduceAnimation && state.loadingMessage?.startsWith(
                                                 "Offline"
                                             ) != true,
@@ -2243,6 +2428,72 @@ fun PlayerLayout(
                                     }
                                 }
                                 Spacer(Modifier.height(10.dp))
+                                if (apple && state.ui.playerTopPills) {
+                                    Box(
+                                        Modifier.fillMaxWidth().swipeRegion(swipeRegions, "bottom row"),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Row(
+                                            Modifier
+                                                .clip(RoundedCornerShape(26.dp))
+                                                .background(Color.White.copy(alpha = 0.14f))
+                                                .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(26.dp))
+                                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            @Composable
+                                            fun ModePillBtn(
+                                                icon: ImageVector,
+                                                label: String,
+                                                active: Boolean,
+                                                onClick: () -> Unit,
+                                            ) {
+                                                Box(
+                                                    Modifier
+                                                        .height(38.dp)
+                                                        .width(54.dp)
+                                                        .clip(RoundedCornerShape(20.dp))
+                                                        .background(if (active) Color.White.copy(alpha = 0.24f) else Color.Transparent)
+                                                        .clickable(onClick = onClick),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Icon(
+                                                        icon,
+                                                        label,
+                                                        Modifier.size(20.dp),
+                                                        tint = if (active) Color.White else Color.White.copy(alpha = 0.72f),
+                                                    )
+                                                }
+                                            }
+                                            ModePillBtn(
+                                                ImageVector.vectorResource(AppIcons.Album),
+                                                "Now Playing",
+                                                pane == Pane.COVER,
+                                            ) { if (pane != Pane.COVER) toggle(pane) }
+                                            ModePillBtn(
+                                                PlayerIcons.Lyrics,
+                                                "Lyrics",
+                                                pane == Pane.LYRICS,
+                                            ) { toggle(Pane.LYRICS) }
+                                            ModePillBtn(
+                                                ImageVector.vectorResource(AppIcons.FormatListBulleted),
+                                                "Queue",
+                                                pane == Pane.QUEUE,
+                                            ) { toggle(Pane.QUEUE) }
+                                            ModePillBtn(
+                                                ImageVector.vectorResource(AppIcons.Tune),
+                                                "Quick Audio",
+                                                showQuickAudio,
+                                            ) { showQuickAudio = true }
+                                            ModePillBtn(
+                                                ImageVector.vectorResource(AppIcons.Info),
+                                                "Song info",
+                                                songSheet != SongSheetOpen.CLOSED,
+                                            ) { songSheet = SongSheetOpen.ABOUT }
+                                        }
+                                    }
+                                } else {
                                 // The pill's segments are the queue capsule's width; on a screen too narrow
                                 // for three of those between the Lyrics and Queue buttons, they narrow to fit.
                                 androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().swipeRegion(swipeRegions, "bottom row")) {
@@ -2340,7 +2591,7 @@ fun PlayerLayout(
                                                                 enabled = enabled
                                                             )
                                                         }
-                                                        if (apple) {
+                                                        if (apple && state.ui.playerTopPills) {
                                                             val room by Together.room.collectAsState()
                                                             androidx.compose.material3.VerticalDivider(
                                                                 Modifier.height(30.dp),
@@ -2377,6 +2628,7 @@ fun PlayerLayout(
                                                 { toggle(Pane.QUEUE) })
                                         }
                                     }
+                                }
                                 }
                                 val connectOn =
                                     com.opentune.data.connect.Connect.view.collectAsState().value != null
@@ -2556,8 +2808,83 @@ fun PlayerLayout(
                 // grows back it drifts out from under the pill. The pill itself only drifts a little.
                 // All of it on the cover's own clock.
                 if (!docked && !landscape) {
+                    val connectView by com.opentune.data.connect.Connect.view.collectAsState()
+                    val onlineOther = connectView?.devices?.isNotEmpty() == true
                     val pillColour = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                    Column(
+                    if (apple && state.ui.playerTopPills) {
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .swipeRegion(swipeRegions, "top bar")
+                                .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
+                                .padding(horizontal = 20.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.14f))
+                                    .border(1.dp, Color.White.copy(alpha = 0.26f), CircleShape)
+                                    .clickable(onClick = actions.collapse),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    ImageVector.vectorResource(AppIcons.KeyboardArrowDown),
+                                    "Collapse player",
+                                    Modifier.size(22.dp),
+                                    tint = Color.White,
+                                )
+                            }
+                            Text(
+                                when (pane) {
+                                    Pane.LYRICS -> "Lyrics"
+                                    Pane.QUEUE -> "Up Next"
+                                    else -> current.artist
+                                },
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = Color.White.copy(alpha = 0.92f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+                                textAlign = TextAlign.Center,
+                            )
+                            Box(
+                                Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (onlineOther) MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
+                                        else Color.White.copy(alpha = 0.14f)
+                                    )
+                                    .border(
+                                        1.dp,
+                                        if (onlineOther) MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
+                                        else Color.White.copy(alpha = 0.26f),
+                                        CircleShape,
+                                    )
+                                    .clickable { showOutput = true },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    ImageVector.vectorResource(AppIcons.Devices),
+                                    "Devices & output",
+                                    Modifier.size(19.dp),
+                                    tint = Color.White,
+                                )
+                                if (onlineOther) {
+                                    Box(
+                                        Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(6.dp)
+                                            .size(7.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFF34C759)),
+                                    )
+                                }
+                            }
+                        }
+                    } else Column(
                         Modifier.fillMaxWidth()
                             .swipeRegion(swipeRegions, "top bar")
                             .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
@@ -2643,6 +2970,11 @@ fun PlayerLayout(
                 )
             }
             if (showRemix) RemixSheet(onDismiss = { showRemix = false })
+            if (showQuickAudio) QuickAudioSheet(
+                onDismiss = { showQuickAudio = false },
+                onOpenFullEq = { showQuickAudio = false; actions.openEqualizer() },
+                onOpenOutput = { showQuickAudio = false; showOutput = true },
+            )
             if (showSpeed) PlaybackSpeedSheet(onDismiss = { showSpeed = false })
             if (showOutput) com.opentune.ui.cast.AudioOutputSheet(
                 onDismiss = { showOutput = false },
@@ -2653,6 +2985,78 @@ fun PlayerLayout(
             if (showCast) com.opentune.ui.cast.CastSheet(onDismiss = { showCast = false })
             if (showSleep) SleepTimerDialog(onDismiss = { showSleep = false })
             if (showComments && videoFull == null) CommentsSheet(current, onDismiss = { showComments = false })
+            var showPomodoro by remember { mutableStateOf(false) }
+            PomodoroTicker(onPhaseComplete = { enteredBreak ->
+                com.opentune.data.Pills.done(if (enteredBreak) "Focus complete — take a break" else "Break over — back to focus")
+            })
+            if (showPomodoro) {
+                PomodoroSheet(
+                    onDismiss = { showPomodoro = false },
+                    onStartFocusMusic = { if (!state.isPlaying) actions.togglePlay() },
+                )
+            }
+            // Pocket / Driving minimal mode overlay (Roadmap F4).
+            if (state.ui.pocketDrivingMode) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Color(0xFF0A080A))
+                        .clickable(enabled = false) {},
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(22.dp),
+                    ) {
+                        Text(
+                            "POCKET / DRIVING MODE",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color(0xFFE5B869),
+                        )
+                        Text(
+                            current.title,
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            current.artist,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = Color.White.copy(alpha = 0.72f),
+                            maxLines = 1,
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(24.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            IconButton(onClick = actions.previous, modifier = Modifier.size(68.dp)) {
+                                Icon(ImageVector.vectorResource(AppIcons.SkipPrevious), "Previous", Modifier.size(40.dp), tint = Color.White)
+                            }
+                            androidx.compose.material3.FilledIconButton(
+                                onClick = actions.togglePlay,
+                                modifier = Modifier.size(88.dp),
+                            ) {
+                                Icon(
+                                    ImageVector.vectorResource(if (state.isPlaying) AppIcons.Pause else AppIcons.PlayArrow),
+                                    if (state.isPlaying) "Pause" else "Play",
+                                    Modifier.size(44.dp),
+                                )
+                            }
+                            IconButton(onClick = actions.next, modifier = Modifier.size(68.dp)) {
+                                Icon(ImageVector.vectorResource(AppIcons.SkipNext), "Next", Modifier.size(40.dp), tint = Color.White)
+                            }
+                        }
+                        androidx.compose.material3.OutlinedButton(
+                            onClick = { AppSettings.updateUi { it.copy(pocketDrivingMode = false) } },
+                        ) {
+                            Text("Exit Pocket Mode", color = Color.White)
+                        }
+                    }
+                }
+            }
             // Read in a scope of its own: the menu coming and going composes only itself.
             SheetSlot(menuOpen) {
                 SongMenuSheet(
@@ -2697,6 +3101,24 @@ fun PlayerLayout(
                             "Listen together"
                         ) { close(); actions.openTogether() }
                         MenuRow(
+                            ImageVector.vectorResource(AppIcons.Mic),
+                            if (AppSettings.playback.value.karaokeVocalReduce) "Karaoke vocal reduce: On" else "Karaoke vocal reduce"
+                        ) {
+                            close()
+                            AppSettings.updatePlayback { it.copy(karaokeVocalReduce = !it.karaokeVocalReduce) }
+                        }
+                        MenuRow(
+                            ImageVector.vectorResource(AppIcons.Timer),
+                            if (PomodoroController.running) "Focus Pomodoro (${PomodoroController.secondsLeft / 60}m)" else "Focus Pomodoro"
+                        ) { close(); showPomodoro = true }
+                        MenuRow(
+                            ImageVector.vectorResource(AppIcons.PlayCircle),
+                            "Pocket / Driving mode"
+                        ) {
+                            close()
+                            AppSettings.updateUi { it.copy(pocketDrivingMode = true) }
+                        }
+                        MenuRow(
                             ImageVector.vectorResource(AppIcons.Bedtime),
                             sleepLabel ?: "Sleep timer"
                         ) { close(); showSleep = true }
@@ -2740,6 +3162,37 @@ fun PlayerLayout(
                             ImageVector.vectorResource(AppIcons.Equalizer),
                             "Equalizer"
                         ) { close(); actions.openEqualizer() }
+                        run {
+                            val eq = AppSettings.equalizer.collectAsState().value
+                            val currentProfile = when {
+                                !eq.enabled -> "Studio Flat"
+                                eq.bassDb >= 4f -> "Bass Boost"
+                                eq.trebleDb >= 2.5f -> "Vocal Clarity"
+                                eq.bassDb >= 1.5f && eq.trebleDb <= -1f -> "Late Night"
+                                else -> "Custom"
+                            }
+                            MenuRow(
+                                ImageVector.vectorResource(AppIcons.Tune),
+                                "Sound profile · $currentProfile",
+                            ) {
+                                val next = when (currentProfile) {
+                                    "Studio Flat" -> "Bass Boost" to { s: com.opentune.data.settings.EqualizerSettings ->
+                                        s.copy(enabled = true, bassDb = 4.5f, trebleDb = 1f, bands = List(15) { 0f })
+                                    }
+                                    "Bass Boost" -> "Vocal Clarity" to { s: com.opentune.data.settings.EqualizerSettings ->
+                                        s.copy(enabled = true, bassDb = -1f, trebleDb = 3f, bands = listOf(0f, 0f, 0f, 0f, 0f, 0f, 1f, 2f, 3f, 3f, 2f, 1f, 0f, 0f, 0f))
+                                    }
+                                    "Vocal Clarity" -> "Late Night" to { s: com.opentune.data.settings.EqualizerSettings ->
+                                        s.copy(enabled = true, bassDb = 2f, trebleDb = -1.5f, bands = List(15) { 0f })
+                                    }
+                                    else -> "Studio Flat" to { s: com.opentune.data.settings.EqualizerSettings ->
+                                        s.copy(enabled = false, bassDb = 0f, trebleDb = 0f, bands = List(15) { 0f })
+                                    }
+                                }
+                                AppSettings.updateEqualizer(next.second)
+                                com.opentune.data.Pills.info("Sound profile: ${next.first}")
+                            }
+                        }
                         if (isEpisode) MenuRow(
                             ImageVector.vectorResource(AppIcons.Speed),
                             if (sound.speed != 1f) "Playback speed (%.2f×)".format(sound.speed) else "Playback speed"
@@ -2754,7 +3207,7 @@ fun PlayerLayout(
                             close()
                             scope.launch {
                                 val log = LogExport.recent()
-                                clipboard.setPrimaryClip(ClipData.newPlainText("NepTune log", log))
+                                clipboard.setPrimaryClip(ClipData.newPlainText("Arhym log", log))
                                 com.opentune.data.Pills.done("Log copied", context)
                             }
                         }
@@ -2971,21 +3424,48 @@ private fun RowScope.TitleRow(
             modifier = sheetTap,
         )
     }
-    Spacer(Modifier.width(10.dp))
-    if (apple) StarButton(liked, song.thumbnailUrl, onLike) else HeartButton(
+    Spacer(Modifier.width(8.dp))
+    if (apple) {
+        val songMenu = LocalSongMenu.current
+        if (!song.videoId.startsWith("local:") && songMenu != null) {
+            Box(
+                Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.14f))
+                    .border(1.dp, Color.White.copy(alpha = 0.26f), CircleShape)
+                    .clickable {
+                        songMenu.startRadio(song)
+                        com.opentune.data.Pills.info("Starting song radio…")
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    ImageVector.vectorResource(AppIcons.Radio),
+                    "Start song radio",
+                    Modifier.size(18.dp),
+                    tint = Color.White,
+                )
+            }
+            Spacer(Modifier.width(6.dp))
+        }
+    }
+    HeartButton(
         liked,
         song.thumbnailUrl,
         onLike
     )
-    Spacer(Modifier.width(10.dp))
+    Spacer(Modifier.width(6.dp))
     Box(
-        Modifier.size(46.dp)
+        Modifier.size(if (apple) 36.dp else 46.dp)
             .then(
-                if (poster) Modifier.posterGlass(CircleShape)
+                if (apple) Modifier
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.14f))
+                    .border(1.dp, Color.White.copy(alpha = 0.26f), CircleShape)
+                else if (poster) Modifier.posterGlass(CircleShape)
                 else Modifier.clip(CircleShape).background(
-                    if (apple) Color.White.copy(alpha = 0.14f) else LocalContentColor.current.copy(
-                        alpha = PLAYER_BUTTON_TINT
-                    )
+                    LocalContentColor.current.copy(alpha = PLAYER_BUTTON_TINT)
                 ),
             )
             .clickable(onClick = onMore),
@@ -2994,7 +3474,7 @@ private fun RowScope.TitleRow(
         Icon(
             ImageVector.vectorResource(AppIcons.MoreHoriz),
             "More",
-            Modifier.size(if (apple) 24.dp else 26.dp)
+            Modifier.size(if (apple) 18.dp else 26.dp)
         )
     }
 }
@@ -3007,8 +3487,18 @@ private fun TitleRow(
     onMore: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        TitleRow(song, liked, onLike, onMore, compact = false)
+    val ui = AppSettings.ui.collectAsState().value
+    val apple = ui.playerStyle == PlayerStyle.APPLE_MUSIC && ui.playerGlassCapsule
+    val capsuleModifier = if (apple) {
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(28.dp))
+            .background(Color.White.copy(alpha = 0.14f))
+            .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(28.dp))
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+    } else modifier.fillMaxWidth()
+    Row(capsuleModifier, verticalAlignment = Alignment.CenterVertically) {
+        TitleRow(song, liked, onLike, onMore, compact = apple)
     }
 }
 
@@ -3627,4 +4117,201 @@ private fun Modifier.quietTap(label: String, onClick: () -> Unit): Modifier {
     return this
         .graphicsLayer { alpha = dim }
         .clickable(interactionSource = source, indication = null, onClickLabel = label, onClick = onClick)
+}
+
+/** Circular frosted transport button with subtle elastic press-down bloom. */
+@Composable
+private fun GlassBloomCircle(
+    size: androidx.compose.ui.unit.Dp,
+    restAlpha: Float,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by androidx.compose.animation.core.animateFloatAsState(
+        if (pressed) 0.90f else 1f,
+        spring(dampingRatio = 0.62f, stiffness = 480f),
+        label = "glassBloomScale",
+    )
+    val fillAlpha by androidx.compose.animation.core.animateFloatAsState(
+        if (pressed) (restAlpha + 0.16f).coerceAtMost(0.45f) else restAlpha,
+        tween(120),
+        label = "glassBloomAlpha",
+    )
+    Box(
+        Modifier
+            .size(size)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = fillAlpha))
+            .border(1.1.dp, Color.White.copy(alpha = if (pressed) 0.52f else 0.30f), CircleShape)
+            .clickable(
+                enabled = enabled,
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        content()
+    }
+}
+
+/** Compact frosted Quick Audio, Sleep Timer, Speed & Connected Devices sheet over Now Playing. */
+@Composable
+private fun QuickAudioSheet(
+    onDismiss: () -> Unit,
+    onOpenFullEq: () -> Unit,
+    onOpenOutput: () -> Unit,
+) {
+    val eq by AppSettings.equalizer.collectAsState()
+    val sound by AppSettings.sound.collectAsState()
+    val connectView by com.opentune.data.connect.Connect.view.collectAsState()
+    val devices = connectView?.devices.orEmpty()
+    val currentProfile = when {
+        !eq.enabled -> "Studio Flat"
+        eq.bassDb >= 4f -> "Bass Boost"
+        eq.trebleDb >= 2.5f -> "Vocal Clarity"
+        eq.bassDb >= 1.5f && eq.trebleDb <= -1f -> "Late Night"
+        else -> "Custom"
+    }
+    FloatingDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Sound & Devices") },
+        text = {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text("Sound Profile", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("Studio Flat", "Bass Boost", "Vocal Clarity", "Late Night").forEach { name ->
+                        val active = currentProfile == name
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
+                                    else Color.White.copy(alpha = 0.08f)
+                                )
+                                .border(
+                                    1.dp,
+                                    if (active) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.16f),
+                                    RoundedCornerShape(14.dp),
+                                )
+                                .clickable {
+                                    when (name) {
+                                        "Bass Boost" -> AppSettings.updateEqualizer { it.copy(enabled = true, bassDb = 4.5f, trebleDb = 1f, bands = List(15) { 0f }) }
+                                        "Vocal Clarity" -> AppSettings.updateEqualizer { it.copy(enabled = true, bassDb = -1f, trebleDb = 3f, bands = listOf(0f, 0f, 0f, 0f, 0f, 0f, 1f, 2f, 3f, 3f, 2f, 1f, 0f, 0f, 0f)) }
+                                        "Late Night" -> AppSettings.updateEqualizer { it.copy(enabled = true, bassDb = 2f, trebleDb = -1.5f, bands = List(15) { 0f }) }
+                                        else -> AppSettings.updateEqualizer { it.copy(enabled = false, bassDb = 0f, trebleDb = 0f, bands = List(15) { 0f }) }
+                                    }
+                                }
+                                .padding(vertical = 8.dp, horizontal = 4.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                name.substringBefore(" "),
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+                Text("Sleep Timer", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("Off" to 0, "15m" to 15, "30m" to 30, "60m" to 60, "Track" to -1).forEach { (label, mins) ->
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color.White.copy(alpha = 0.08f))
+                                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(14.dp))
+                                .clickable {
+                                    when (mins) {
+                                        0 -> { com.opentune.playback.SleepTimer.cancel(); com.opentune.data.Pills.info("Sleep timer off") }
+                                        -1 -> { com.opentune.playback.SleepTimer.endOfTrack(); com.opentune.data.Pills.info("Stops after this song") }
+                                        else -> { com.opentune.playback.SleepTimer.startMinutes(mins); com.opentune.data.Pills.info("Sleep timer: ${mins}m") }
+                                    }
+                                    onDismiss()
+                                }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                        }
+                    }
+                }
+                Text("Playback Speed", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(0.75f, 1.0f, 1.25f, 1.5f).forEach { spd ->
+                        val active = kotlin.math.abs(sound.speed - spd) < 0.03f
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.08f))
+                                .border(1.dp, if (active) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.16f), RoundedCornerShape(14.dp))
+                                .clickable { AppSettings.updateSound { it.copy(speed = spd) } }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("${spd}×", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+                if (devices.isNotEmpty()) {
+                    Text("Hand Off Playback", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    devices.forEach { dev ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Color.White.copy(alpha = 0.10f))
+                                .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(16.dp))
+                                .clickable {
+                                    com.opentune.data.connect.Connect.transferTo(dev.id)
+                                    com.opentune.data.Pills.info("Handing off to ${dev.name}")
+                                    onDismiss()
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(dev.name.ifBlank { "Connected device" }, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            Text("Play here", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color.White.copy(alpha = 0.12f))
+                            .clickable(onClick = onOpenFullEq)
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("15-Band EQ", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                    }
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color.White.copy(alpha = 0.12f))
+                            .clickable(onClick = onOpenOutput)
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("Audio Output", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Done") }
+        },
+    )
 }

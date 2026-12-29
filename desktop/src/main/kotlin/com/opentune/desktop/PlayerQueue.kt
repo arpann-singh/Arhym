@@ -20,9 +20,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -112,6 +114,25 @@ internal fun PlayerQueuePanel(queue: List<Song>, index: Int, modifier: Modifier 
         item(key = "heading") {
             Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Queue", color = Color.White, style = Type.custom(24f, 30f, 650, -0.016f), modifier = Modifier.weight(1f))
+                if (upcoming.size > 1) {
+                    PlayerTextButton("Mood Arc") {
+                        val reordered = com.opentune.playback.QueueTools.moodArcOrder(queue, index)
+                        Player.replaceUpcoming(reordered.drop(index + 1))
+                        Notice.show("Queue arranged by Mood Arc")
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    PlayerTextButton("Dedup") {
+                        val (deduped, _) = com.opentune.playback.QueueTools.deduplicate(queue, index)
+                        val removed = queue.size - deduped.size
+                        if (removed > 0) {
+                            Player.replaceUpcoming(deduped.drop(index + 1))
+                            Notice.show("Removed $removed duplicate(s)")
+                        } else {
+                            Notice.show("No duplicates in queue")
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                }
                 if (upcoming.isNotEmpty()) PlayerTextButton("Clear") { Player.clearUpcoming(); Notice.show("Queue cleared") }
             }
         }

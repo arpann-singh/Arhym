@@ -1,12 +1,17 @@
 package com.opentune.desktop
 
+import com.opentune.data.account.AccountStore
 import com.opentune.data.connect.CTrack
 import com.opentune.data.connect.ConnectGroup
 import com.opentune.data.connect.ConnectPlayer
 import com.opentune.data.connect.ConnectSession
 import com.opentune.data.connect.ConnectView
 import com.opentune.data.connect.Snapshot
+import com.opentune.data.innertube.Innertube
+import com.opentune.data.innertube.InnertubeParser
 import com.opentune.data.isYouTubeId
+import com.opentune.data.model.PlaylistPrivacy
+import com.opentune.data.model.ShelfItem
 import com.opentune.data.settings.AppSettings
 import com.opentune.data.together.RelayPool
 import com.opentune.data.together.Together
@@ -47,8 +52,13 @@ import kotlinx.serialization.json.put
 internal object DesktopConnect {
     private const val PREFS_NAME = "connect_desktop"
     private const val KEY_ENABLED = "enabled"
+    private const val KEY_ACCOUNT_SYNC = "account_sync"
     private const val KEY_DEVICE_ID = "device_id"
     private const val KEY_NAME = "name"
+    private const val CONNECT_TITLE = "NepTune Connect"
+    private const val CONNECT_LEGACY_TITLE = "OpenTune Connect"
+    private const val CONNECT_PREFIX = "opentune-connect:v1:"
+    private val CONNECT_SECRET_RE = Regex("""opentune-connect:v1:([A-Za-z0-9_-]{43})""")
 
     private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val prefs by lazy { appContext.getSharedPreferences(PREFS_NAME, 0) }
@@ -56,6 +66,9 @@ internal object DesktopConnect {
 
     private val _enabled = MutableStateFlow(true)
     val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
+
+    private val _accountSync = MutableStateFlow(true)
+    val accountSync: StateFlow<Boolean> = _accountSync.asStateFlow()
 
     private val _group = MutableStateFlow<ConnectGroup?>(null)
     val group: StateFlow<ConnectGroup?> = _group.asStateFlow()
@@ -85,6 +98,7 @@ internal object DesktopConnect {
         val savedName = prefs.getString(KEY_NAME, null)?.takeIf { it.isNotBlank() }
         myName = savedName ?: "Desktop"
         _enabled.value = prefs.getBoolean(KEY_ENABLED, true)
+        _accountSync.value = prefs.getBoolean(KEY_ACCOUNT_SYNC, true)
         _group.value = ConnectGroup.parse(SecretVault.read(secretFile))
 
         mainScope.launch {
@@ -100,7 +114,53 @@ internal object DesktopConnect {
                 }
             }
         }
+        mainScope.launch {
+            AccountStore.signedIn.collect { signedIn ->
+                if (signedIn && _accountSync.value) syncAccount()
+            }
+        }
     }
+
+    fun setAccountSync(on: Boolean) {
+        _accountSync.value = on
+        prefs.edit().putBoolean(KEY_ACCOUNT_SYNC, on).apply()
+        if (on && AccountStore.signedIn.value) syncAccount()
+    }
+
+    /**
+     * Syncs this computer's Connect group with the signed-in YouTube Music account's
+     * private Connect playlist so all devices on the same account join automatically.
+     */
+    fun syncAccount(push: Boolean = false) {
+        if (!_accountSync.value || !AccountStore.signedIn.value) return
+        mainScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val raw = Innertube.browse("FEmusic_liked_playlists")
+                    val playlists = InnertubeParser.parseLibraryItemPage(raw).items.ifEmpty {
+                        InnertubeParser.looseLibraryPlaylists(raw)
+                    }
+                    val existing = playlists.firstOrNull { isConnectPlaylist(it) && it.browseId != null }
+                    val kept = if (push || existing == null) null else {
+                        val browseId = existing.browseId!!.let { if (it.startsWith("VL")) it else "VL$it" }
+                        CONNECT_SECRET_RE.find(Innertube.browse(browseId).toString())?.groupValues?.get(1)?.let(ConnectGroup::parse)
+                    }
+                    if (kept == null) {
+                        val g = _group.value ?: ConnectGroup.generate().also { join(it, bring = false) }
+                        val desc = "Lets your Arhym devices find each other. Keep it private; deleting it only stops them joining by themselves.\n$CONNECT_PREFIX${g.encoded}"
+                        if (existing == null) Innertube.createPlaylist(CONNECT_TITLE, PlaylistPrivacy.PRIVATE, desc)
+                        else Innertube.setPlaylistDescription(existing.browseId!!, desc)
+                    }
+                    kept
+                }
+            }.onSuccess { kept ->
+                if (kept != null && kept != _group.value) join(kept, bring = false)
+            }
+        }
+    }
+
+    private fun isConnectPlaylist(item: ShelfItem): Boolean =
+        item.title == CONNECT_TITLE || item.title == CONNECT_LEGACY_TITLE || item.title == "Arhym Connect"
 
     /**
      * Stops Connect. When [waitForLeave] is true (e.g. from the JVM shutdown hook), waits briefly
@@ -190,6 +250,15 @@ internal object DesktopConnect {
     fun transferTo(deviceId: String) {
         mainScope.launch { session?.transferTo(deviceId) }
     }
+
+    /** Pulls playback from whichever connected device is playing right onto this computer. */
+    fun pullToHere() {
+        mainScope.launch { if (myId.isNotBlank()) session?.transferTo(myId) }
+    }
+
+    /** Sends a playback control (play, pause, next, previous, seek, etc.) to the active remote device. */
+    fun intercept(action: String, pos: Long = 0, value: Float = 0f, mode: String? = null): Boolean =
+        session?.intercept(action, pos, value, mode) == true
 
     @OptIn(FlowPreview::class)
     private fun startSessionOnMain() {

@@ -241,7 +241,7 @@ internal fun StartRoom(
             Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Hero(height = 148.dp)
                 Text(
-                    if (invite != null) "Listen with your friends in NepTune. Tap Join when you’re ready."
+                    if (invite != null) "Listen with your friends in Arhym. Tap Join when you’re ready."
                     else "Start a room and friends hear what you play, in step, on their own phones. Or join a friend's room with their code.",
                     style = MaterialTheme.typography.bodyLarge,
                     // Body text at full strength: the grey it had read faint on black.
@@ -667,6 +667,24 @@ internal fun RoomView(
             item { RoomSettings(r) }
             // The chat comes last, just above the island where you write.
             item { SectionHeader("Chat") }
+            item(key = "live-reactions") {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf("🔥", "❤️", "✨", "🎧").forEach { emoji ->
+                        Box(
+                            Modifier
+                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .clickable { Together.say(emoji) }
+                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                        ) {
+                            Text(emoji)
+                        }
+                    }
+                }
+            }
             if (r.chat.isEmpty()) {
                 item { Text("Say hi.", Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }

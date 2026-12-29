@@ -7,6 +7,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,6 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import com.opentune.ui.theme.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.LaunchedEffect
@@ -400,6 +402,12 @@ fun HomeScreen(
                     in 17..21 -> "Good evening"
                     else -> "Late night"
                 }
+                val moodLine = when (hour) {
+                    in 5..11 -> "Start the day with your rhythm"
+                    in 12..16 -> "Keep your sound flowing"
+                    in 17..21 -> "Unwind to your own rhythm"
+                    else -> "Midnight vibes, your sound"
+                }
                 // A name only when there really is one: the signed-in account's. The name typed
                 // for Listen together is how friends in a room see you; it isn't a profile name and
                 // has no setting of its own, so it stays in the room (issue 45).
@@ -407,39 +415,171 @@ fun HomeScreen(
                     ?.substringBefore(' ')?.trim()?.takeIf { it.isNotBlank() }
                 Column(
                     Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars)
-                        .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp),
+                        .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 8.dp),
                 ) {
-                    // The greeting sits right over the name, the buttons beside the pair.
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val accent = MaterialTheme.colorScheme.primary
+                    val useAccentCards = ui.homeAccentDividers
+                    val greetingShape = RoundedCornerShape(26.dp)
+                    val greetingCardMod = if (useAccentCards) {
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(greetingShape)
+                            .background(
+                                androidx.compose.ui.graphics.Brush.linearGradient(
+                                    listOf(
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f),
+                                        MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.84f),
+                                    ),
+                                ),
+                            )
+                            .border(1.dp, accent.copy(alpha = 0.30f), greetingShape)
+                            .padding(horizontal = 16.dp, vertical = 15.dp)
+                    } else Modifier.fillMaxWidth().padding(vertical = 4.dp)
+
+                    Row(
+                        greetingCardMod,
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Box(
+                            Modifier
+                                .size(46.dp)
+                                .clip(RoundedCornerShape(15.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer)
+                                .border(1.2.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(15.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            androidx.compose.foundation.Image(
+                                androidx.compose.ui.res.painterResource(com.opentune.R.drawable.ic_launcher_foreground),
+                                contentDescription = "Arhym",
+                                colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.onPrimaryContainer),
+                                modifier = Modifier.size(42.dp),
+                            )
+                        }
                         Column(Modifier.weight(1f)) {
-                            if (com.opentune.ui.components.posterLayout()) {
-                                // The Poster layout: the greeting in spaced capitals over the name, heavy and large.
-                                if (firstName != null) com.opentune.ui.components.PosterCaps(com.opentune.ui.theme.tr(greeting), style = MaterialTheme.typography.labelLarge,
-                                    textAlign = androidx.compose.ui.text.style.TextAlign.Start)
-                                Text(
-                                    firstName ?: com.opentune.ui.theme.tr(greeting),
-                                    style = MaterialTheme.typography.displaySmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Black, letterSpacing = (-0.5).sp),
-                                    maxLines = 2,
-                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(top = if (firstName != null) 6.dp else 0.dp),
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(accent),
                                 )
-                            } else if (firstName != null) {
-                                Text(com.opentune.ui.theme.tr(greeting), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                                 Text(
-                                    firstName,
-                                    style = MaterialTheme.typography.displaySmall,
-                                    maxLines = 2,
-                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(top = 2.dp),
+                                    com.opentune.ui.theme.tr(greeting).uppercase(),
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                        letterSpacing = 1.2.sp,
+                                    ),
+                                    color = accent,
+                                    maxLines = 1,
                                 )
-                            } else {
-                                Text(com.opentune.ui.theme.tr(greeting), style = MaterialTheme.typography.displaySmall, maxLines = 2)
+                            }
+                            Text(
+                                firstName ?: com.opentune.ui.theme.tr("Arhym"),
+                                style = MaterialTheme.typography.headlineMedium.copy(
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold,
+                                    letterSpacing = (-0.4).sp,
+                                ),
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(top = 2.dp),
+                            )
+                            Text(
+                                com.opentune.ui.theme.tr(moodLine),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(top = 2.dp),
+                            )
+                        }
+                        com.opentune.ui.components.TabPillSlot(tabPill, onOpenSettings, buttons = if (onRecognize != null) 1 else 0)
+                    }
+                    // Quick mood chips + Vibe Tuner (B2): 1-tap launch of a mood-matched mix, styled in accent colors.
+                    var busyMood by remember { mutableStateOf<String?>(null) }
+                    var showVibeTuner by remember { mutableStateOf(false) }
+                    val moods = remember { listOf("Focus", "Workout", "Chill", "Late Night", "Feel Good") }
+                    if (showVibeTuner) {
+                        com.opentune.ui.player.VibeTunerSheet(
+                            onDismiss = { showVibeTuner = false },
+                            onPlayMix = { songs, title -> actions.playAll(songs, 0, true, title) },
+                        )
+                    }
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        item(key = "vibe-tuner") {
+                            Box(
+                                Modifier
+                                    .clip(CircleShape)
+                                    .background(accent.copy(alpha = 0.22f))
+                                    .border(1.dp, accent.copy(alpha = 0.65f), CircleShape)
+                                    .clickable { showVibeTuner = true }
+                                    .padding(horizontal = 15.dp, vertical = 8.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    "Vibe Tuner",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
+                                    color = accent,
+                                )
                             }
                         }
-                        // The recogniser and the account share the tab pages' top-right pill, which
-                        // the app holds still over the pages; its room is kept here.
-                        com.opentune.ui.components.TabPillSlot(tabPill, onOpenSettings, buttons = if (onRecognize != null) 1 else 0)
+                        items(moods.size, key = { moods[it] }) { idx ->
+                            val mood = moods[idx]
+                            val active = busyMood == mood
+                            Box(
+                                Modifier
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (active) accent.copy(alpha = 0.28f)
+                                        else if (useAccentCards) accent.copy(alpha = 0.10f)
+                                        else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    )
+                                    .border(
+                                        1.dp,
+                                        if (active) accent else accent.copy(alpha = if (useAccentCards) 0.30f else 0.14f),
+                                        CircleShape,
+                                    )
+                                    .clickable {
+                                        if (busyMood != null) return@clickable
+                                        busyMood = mood
+                                        pickScope.launch {
+                                            try {
+                                                val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                    MusicRepository.search("$mood music", com.opentune.data.model.SearchFilter.SONGS)
+                                                }.mapNotNull {
+                                                    (it as? com.opentune.data.model.SearchResult.TopTrack)?.song
+                                                        ?: (it as? com.opentune.data.model.SearchResult.Track)?.song
+                                                }
+                                                if (found.isNotEmpty()) {
+                                                    actions.playAll(found, 0, true, "$mood mix")
+                                                } else {
+                                                    com.opentune.data.Pills.error(com.opentune.i18n.Tr.f("No {0} tracks found right now", mood))
+                                                }
+                                            } catch (_: Exception) {
+                                                com.opentune.data.Pills.error("Couldn't start mix — check your connection")
+                                            } finally {
+                                                busyMood = null
+                                            }
+                                        }
+                                    }
+                                    .padding(horizontal = 15.dp, vertical = 8.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    if (active) "Loading…" else mood,
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = if (active) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Medium,
+                                    ),
+                                    color = if (active) accent else MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -447,9 +587,7 @@ fun HomeScreen(
             // One card at a time above the music, so it starts on the first screen: the festival
             // corner first, then the dashboard's banners (Discord's last), once the corner is known empty.
             item(key = "festival") { FestivalCard(festival) }
-            val banner = if (festival.showing || !festival.loaded) null
-                else homeBanner(runtime.banners.filter { platform in it.platforms && it.id !in closedBanners }, runtime.discord)
-            if (banner != null) item(key = "remote-banner:${banner.id}") { RemoteBannerCard(banner) }
+            // Remote upstream banners (e.g. Opentune/Neptune/Discord announcements) are disabled in Arhym.
             // Home's top stays put: Speed dial, the daylist, Quick picks. Under it, the rows made
             // for you and YouTube Music's shelves in an order of their own (see HomeLayout).
             if ("speed-dial" in on && ui.speedDial && speedDial.size >= SPEED_DIAL_MIN) item(key = "speed-dial") {
@@ -498,7 +636,7 @@ fun HomeScreen(
                     }
                     id == "community" -> item(key = "featured-playlists") {
                         HomeShelfView(HomeShelf(runtime.title("featured-playlists", "From the community"), runtime.playlists.map {
-                            ShelfItem(it.title, "NepTune picks", it.artwork, null, it.browseId)
+                            ShelfItem(it.title, "Arhym picks", it.artwork, null, it.browseId)
                         }), { item -> com.opentune.data.reco.HomeEngagement.record("community"); onItemClick(item) },
                             songRows = false, covers = covers, coverKey = "featured-playlists", action = {
                                 // Closed until a playlist is added that wasn't there now.

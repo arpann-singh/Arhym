@@ -124,6 +124,8 @@ data class DspParams(
     val eightDPeriod: Float = 0f,
     /** Seconds for one turn of 3D sound ([Space3D]), which takes over from 8D; 0 is off. */
     val spacePeriod: Float = 0f,
+    /** D1: Real-time center-channel vocal attenuation (Karaoke mode). */
+    val karaokeVocalReduce: Boolean = false,
 ) {
     private val eqActive: Boolean
         get() = equalizer.enabled && (
@@ -134,7 +136,7 @@ data class DspParams(
     /** The headphone correction from AutoEq, when one is chosen; independent of [eqActive]. */
     private val headphone get() = equalizer.headphone?.takeIf { it.filters.isNotEmpty() }
 
-    val isNeutral: Boolean get() = !eqActive && headphone == null && bassBoost == 0 && !spatial && !clarity && outputGainDb == 0f && eightDPeriod <= 0f && spacePeriod <= 0f
+    val isNeutral: Boolean get() = !eqActive && headphone == null && bassBoost == 0 && !spatial && !clarity && outputGainDb == 0f && eightDPeriod <= 0f && spacePeriod <= 0f && !karaokeVocalReduce
 
     /**
      * Whether anything in the chain can push a sample past full scale. Only
@@ -364,6 +366,13 @@ class DspAudioProcessor : BaseAudioProcessor() {
                 frame[c] = if (isFloat) inputBuffer.getFloat() else inputBuffer.getShort() / 32768f
             }
             if (!swapIdle) swap.process(frame)
+            if (p.karaokeVocalReduce && channels >= 2) {
+                val mid = (frame[0] + frame[1]) * 0.5f
+                val side = (frame[0] - frame[1]) * 0.5f
+                val reducedMid = mid * 0.18f
+                frame[0] = reducedMid + side
+                frame[1] = reducedMid - side
+            }
             processFrame(p, pre, leftGain, rightGain, limit)
             val d = nextTriangularDither()
             for (c in 0 until channels) {

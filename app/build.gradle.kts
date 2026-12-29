@@ -17,11 +17,11 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.opentune"
+        applicationId = "com.arhym.music"
         minSdk = 26
         targetSdk = 36
-        versionCode = 47
-        versionName = "1.1.0"
+        versionCode = 241
+        versionName = "2.4.1"
         // This version's store changelog, shown as What's new when a release
         // goes out before the app's own notes for it are written.
         val changelog = rootProject.file("fastlane/metadata/android/en-US/changelogs/$versionCode.txt")
@@ -31,17 +31,14 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    // A release key from the environment (CI secrets) when there is one;
-    // otherwise release builds are signed with the debug key so they still
-    // install. See .github/workflows/release.yml.
-    val releaseKeystore = System.getenv("OPENTUNE_KEYSTORE")?.let(::file)?.takeIf { it.exists() }
+    val arhymKeystore = file("arhym-signing.jks").takeIf { it.exists() }
     signingConfigs {
-        if (releaseKeystore != null) {
-            create("release") {
-                storeFile = releaseKeystore
-                storePassword = System.getenv("OPENTUNE_KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("OPENTUNE_KEY_ALIAS")
-                keyPassword = System.getenv("OPENTUNE_KEY_PASSWORD")
+        if (arhymKeystore != null) {
+            create("arhym") {
+                storeFile = arhymKeystore
+                storePassword = System.getenv("ARHYM_KEYSTORE_PASSWORD") ?: "arhym2026"
+                keyAlias = System.getenv("ARHYM_KEY_ALIAS") ?: "arhym"
+                keyPassword = System.getenv("ARHYM_KEY_PASSWORD") ?: "arhym2026"
             }
         }
     }
@@ -49,6 +46,9 @@ android {
     val unsignedRelease = providers.gradleProperty("unsignedRelease").map { it.toBoolean() }.getOrElse(false)
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.findByName("arhym") ?: signingConfigs.getByName("debug")
+        }
         release {
             // Shrinking only: nothing renamed or optimized (see proguard-rules.pro),
             // because stream resolution reaches NewPipe, Rhino, Ktor and others by
@@ -59,7 +59,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            signingConfig = if (unsignedRelease) null else (signingConfigs.findByName("release") ?: signingConfigs.getByName("debug"))
+            signingConfig = if (unsignedRelease) null else (signingConfigs.findByName("arhym") ?: signingConfigs.getByName("debug"))
         }
     }
 

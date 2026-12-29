@@ -187,7 +187,7 @@ open class NowPlayingWidget : AppWidgetProvider() {
         /** Whether any of the widget's designs is on a home screen. */
         private fun anyPlaced(context: Context): Boolean = runCatching {
             val manager = AppWidgetManager.getInstance(context) ?: return true
-            (listOf(NowPlayingWidget::class.java, AlbumArtWidget::class.java, StudioWidget::class.java, TvWidget::class.java, HubWidget::class.java) + StyledWidgets.providers)
+            (listOf(NowPlayingWidget::class.java, ArhymPillWidget::class.java, AlbumArtWidget::class.java, StudioWidget::class.java, TvWidget::class.java, HubWidget::class.java) + StyledWidgets.providers)
                 .any { manager.getAppWidgetIds(ComponentName(context, it)).isNotEmpty() }
         }.getOrDefault(true)
 
@@ -236,6 +236,7 @@ open class NowPlayingWidget : AppWidgetProvider() {
             val empty = state.videoId == null
             val designs = listOf(
                 NowPlayingWidget::class.java to R.layout.widget_now_playing,
+                ArhymPillWidget::class.java to R.layout.widget_arhym_pill,
                 AlbumArtWidget::class.java to R.layout.widget_album_art,
                 StudioWidget::class.java to R.layout.widget_studio,
             )

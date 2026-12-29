@@ -356,7 +356,7 @@ fun SettingsScreen(
                 }
                 item {
                     Text(
-                        com.opentune.i18n.Tr.f("NepTune {0} • GNU GPL v3 • Lyrics from LRCLIB", BuildConfig.VERSION_NAME),
+                        com.opentune.i18n.Tr.f("Arhym {0} • GNU GPL v3 • Lyrics from LRCLIB", BuildConfig.VERSION_NAME),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -630,7 +630,7 @@ private fun settingsSections(
             message = runCatching {
                 withContext(Dispatchers.IO) {
                     val doc = buildJsonObject {
-                        put("app", "NepTune")
+                        put("app", "Arhym")
                         put("version", 1)
                         put("settings", AppSettings.exportJson())
                         put("history", History.exportJson())
@@ -648,7 +648,7 @@ private fun settingsSections(
             message = runCatching {
                 val doc = withContext(Dispatchers.IO) {
                     context.contentResolver.openInputStream(uri)?.use { AppSettings.json.parseToJsonElement(it.readBytes().decodeToString()) }
-                } as? JsonObject ?: error("not a NepTune export")
+                } as? JsonObject ?: error("not a Arhym export")
                 doc["settings"]?.let(AppSettings::importJson)
                 doc["history"]?.let(History::importJson)
                 doc["library"]?.let(LibraryStore::importJson)
@@ -951,7 +951,7 @@ private fun settingsSections(
             label = { f ->
                 when (f) {
                     null -> "All audio folders · Every song on the phone"
-                    pickRow -> "Choose a folder… · NepTune reads only that folder and its subfolders"
+                    pickRow -> "Choose a folder… · Arhym reads only that folder and its subfolders"
                     pickedRow -> com.opentune.i18n.Tr.f("{0} · The folder you picked", lib.localTreeName ?: com.opentune.i18n.Tr.t("Picked folder"))
                     else -> {
                         val n = folders.firstOrNull { it.first == f }?.second ?: 0
@@ -1041,10 +1041,10 @@ private fun settingsSections(
                     val open = { com.opentune.ui.LinkHandling.openSettings(context) }
                     val icon = ImageVector.vectorResource(AppIcons.Link)
                     when (val on = linksOn) {
-                        null -> NavRow("Open YouTube Music links", open, summary = "Android asks which app opens a link. Choose NepTune, then Always", icon = icon)
+                        null -> NavRow("Open YouTube Music links", open, summary = "Android asks which app opens a link. Choose Arhym, then Always", icon = icon)
                         else -> ToggleRow(
                             "Open YouTube Music links", on, { _ -> open() },
-                            summary = if (on) "YouTube Music links open in NepTune" else "Turn on Open supported links, then add music.youtube.com",
+                            summary = if (on) "YouTube Music links open in Arhym" else "Turn on Open supported links, then add music.youtube.com",
                             icon = icon,
                         )
                     }
@@ -1135,7 +1135,7 @@ private fun settingsSections(
                     NavRow(
                         "Background playback",
                         { runCatching { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } },
-                        summary = if (ignoring) "Unrestricted: music keeps playing with the screen off" else "Restricted: if playback stops in the background, set NepTune to Unrestricted",
+                        summary = if (ignoring) "Unrestricted: music keeps playing with the screen off" else "Restricted: if playback stops in the background, set Arhym to Unrestricted",
                         icon = ImageVector.vectorResource(AppIcons.BatteryChargingFull),
                     )
                 },
@@ -1176,6 +1176,15 @@ private fun settingsSections(
                         below = {
                             PillSegmented(com.opentune.data.settings.DataSaver.entries, pb.dataSaver, { it.label }, { v -> AppSettings.updatePlayback { it.copy(dataSaver = v) } })
                         },
+                    )
+                },
+                Entry("Fast playback start", "fast startup speed instant play buffer latency jiosaavn youtube") {
+                    ToggleRow(
+                        "Fast playback start",
+                        pb.fastStreamStart,
+                        { v -> AppSettings.updatePlayback { it.copy(fastStreamStart = v) } },
+                        summary = "Starts music immediately without waiting long for external lookups; upgrades quality in the background",
+                        icon = ImageVector.vectorResource(AppIcons.Speed),
                     )
                 },
                 Entry("Preload upcoming songs", "latency fast skip instant buffer lossless flac data") {
@@ -1283,6 +1292,96 @@ private fun settingsSections(
                         },
                     )
                 },
+                Entry("Crossfade curve", "curve linear logarithmic s-curve blend") {
+                    val curves = com.opentune.data.settings.CrossfadeCurve.entries
+                    SettingRow(
+                        "Crossfade curve",
+                        summary = when (pb.crossfadeCurve) {
+                            com.opentune.data.settings.CrossfadeCurve.LINEAR -> "Linear"
+                            com.opentune.data.settings.CrossfadeCurve.LOGARITHMIC -> "Logarithmic (equal power)"
+                            com.opentune.data.settings.CrossfadeCurve.S_CURVE -> "S-Curve (smooth ease)"
+                        },
+                        icon = ImageVector.vectorResource(AppIcons.Animation),
+                        onClick = {
+                            val next = curves[(curves.indexOf(pb.crossfadeCurve) + 1) % curves.size]
+                            AppSettings.updatePlayback { it.copy(crossfadeCurve = next) }
+                        },
+                    )
+                },
+                Entry("Karaoke vocal reduce", "karaoke vocals instrumental sing") {
+                    ToggleRow(
+                        "Karaoke vocal reduce",
+                        pb.karaokeVocalReduce,
+                        { v -> AppSettings.updatePlayback { it.copy(karaokeVocalReduce = v) } },
+                        summary = if (pb.karaokeVocalReduce) "Center vocal frequencies attenuated in real time" else "Normal stereo playback",
+                        icon = ImageVector.vectorResource(AppIcons.Mic),
+                    )
+                },
+                Entry("Skip song intros", "intro skip pre-roll sponsorblock") {
+                    ToggleRow(
+                        "Skip song intros",
+                        pb.introSkip,
+                        { v -> AppSettings.updatePlayback { it.copy(introSkip = v) } },
+                        summary = if (pb.introSkip) "Automatically skip long non-music intros on supported tracks" else "Play from 0:00",
+                        icon = ImageVector.vectorResource(AppIcons.FastForward),
+                    )
+                },
+                Entry("Smart offline downloads", "wifi auto download favorites cache") {
+                    ToggleRow(
+                        "Smart offline downloads",
+                        pb.smartOfflineDownloads,
+                        { v -> AppSettings.updatePlayback { it.copy(smartOfflineDownloads = v) } },
+                        summary = if (pb.smartOfflineDownloads) "Keep top favorites cached for offline playback on Wi-Fi" else "Manual downloads only",
+                        icon = ImageVector.vectorResource(AppIcons.Download),
+                    )
+                },
+                Entry("Morning alarm playlist", "alarm wake up morning schedule") {
+                    ToggleRow(
+                        "Morning alarm playlist (${"%02d:%02d".format(pb.alarmHour, pb.alarmMinute)})",
+                        pb.alarmEnabled,
+                        { v ->
+                            AppSettings.updatePlayback { it.copy(alarmEnabled = v) }
+                            com.opentune.playback.AlarmScheduler.sync(context)
+                        },
+                        summary = if (pb.alarmEnabled) "Plays your liked songs or selected playlist at ${"%02d:%02d".format(pb.alarmHour, pb.alarmMinute)}" else "Off",
+                        icon = ImageVector.vectorResource(AppIcons.Timer),
+                    )
+                },
+                Entry("Audio visualizer", "visualizer spectrum waveform ambient") {
+                    val styles = com.opentune.data.settings.VisualizerStyle.entries
+                    SettingRow(
+                        "Audio visualizer",
+                        summary = when (ui.visualizerStyle) {
+                            com.opentune.data.settings.VisualizerStyle.OFF -> "Off"
+                            com.opentune.data.settings.VisualizerStyle.AMBIENT -> "Ambient Glow"
+                            com.opentune.data.settings.VisualizerStyle.SPECTRUM -> "Spectrum Bars"
+                            com.opentune.data.settings.VisualizerStyle.WAVEFORM -> "Waveform"
+                        },
+                        icon = ImageVector.vectorResource(AppIcons.GraphicEq),
+                        onClick = {
+                            val next = styles[(styles.indexOf(ui.visualizerStyle) + 1) % styles.size]
+                            AppSettings.updateUi { it.copy(visualizerStyle = next) }
+                        },
+                    )
+                },
+                Entry("Adaptive battery throttle", "battery saver power animation") {
+                    ToggleRow(
+                        "Adaptive battery throttle",
+                        ui.adaptiveBatteryThrottle,
+                        { v -> AppSettings.updateUi { it.copy(adaptiveBatteryThrottle = v) } },
+                        summary = "Automatically pause heavy visualizers when Android Battery Saver is on",
+                        icon = ImageVector.vectorResource(AppIcons.AutoAwesome),
+                    )
+                },
+                Entry("Pocket / Driving mode", "pocket driving minimal controls") {
+                    ToggleRow(
+                        "Pocket / Driving mode",
+                        ui.pocketDrivingMode,
+                        { v -> AppSettings.updateUi { it.copy(pocketDrivingMode = v) } },
+                        summary = "Oversized high-contrast playback controls in Now Playing",
+                        icon = ImageVector.vectorResource(AppIcons.PlayCircle),
+                    )
+                },
                 if (pb.automix || pb.crossfadeSeconds > 0) Entry("Keep albums gapless", "gapless album live continuous mix crossfade automix order") {
                     ToggleRow(
                         "Keep albums gapless",
@@ -1334,6 +1433,9 @@ private fun settingsSections(
                 },
                 Entry("Equalizer", "eq bands tone balance bass treble") {
                     NavRow("Equalizer", onOpenEqualizer, summary = "Fifteen bands, tone and balance", icon = ImageVector.vectorResource(AppIcons.Equalizer))
+                },
+                Entry("Offline mode", "offline local downloads no internet") {
+                    ToggleRow("Offline mode", pb.offlineMode, { v -> AppSettings.updatePlayback { it.copy(offlineMode = v) } }, summary = "Play local and downloaded songs without streaming", icon = ImageVector.vectorResource(AppIcons.LibraryMusic))
                 },
                 Entry("Autoplay", "radio continue") {
                     ToggleRow("Autoplay", pb.autoplay, AppSettings::setAutoplay, summary = "Keep playing similar songs when the queue ends", icon = ImageVector.vectorResource(AppIcons.PlaylistPlay))
@@ -1407,7 +1509,7 @@ private fun settingsSections(
                     ToggleRow("Stop music on close from recents", pb.stopOnTaskRemoved, { v -> AppSettings.updatePlayback { it.copy(stopOnTaskRemoved = v) } }, summary = "Stops playback when swiped away from recent apps", icon = ImageVector.vectorResource(AppIcons.MusicOff))
                 },
                 Entry("Listen over other apps", "recognize recognise shazam what's this song name that song identify overlay display over other apps quick settings tile widget shortcut") {
-                    // On only while NepTune may display over other apps; turning it on asks Android for that.
+                    // On only while Arhym may display over other apps; turning it on asks Android for that.
                     var allowed by remember { mutableStateOf(com.opentune.widget.RecognizeOverlay.allowed(context)) }
                     LifecycleResumeEffect(Unit) {
                         allowed = com.opentune.widget.RecognizeOverlay.allowed(context)
@@ -1501,10 +1603,28 @@ private fun settingsSections(
                         value = com.opentune.ui.theme.AppLanguages.selected(context).label)
                 },
                 Entry("App icon", "launcher icon design glass pearl midnight rose sunset ocean aurora gold neon") {
-                    NavRow("App icon", { appIconDialog = true }, summary = "Choose the NepTune icon on your home screen", icon = ImageVector.vectorResource(AppIcons.Palette))
+                    NavRow("App icon", { appIconDialog = true }, summary = "Choose the Arhym icon on your home screen", icon = ImageVector.vectorResource(AppIcons.Palette))
                 },
                 Entry("Fonts & readability", "font typeface text weight bold thin ttf otf import custom") {
                     NavRow("Fonts & readability", { fontDialog = true }, summary = "Built-in fonts, text weight and your own font file", icon = ImageVector.vectorResource(AppIcons.TextFields), value = theme.font.label)
+                },
+                Entry("Graphite Classic", "graphite classic ipod click wheel neumorphic matte charcoal retro") {
+                    ToggleRow(
+                        "Graphite Classic",
+                        theme.graphiteClassic,
+                        { v -> AppSettings.updateAll { com.opentune.data.settings.graphiteClassicApplied(it, v) } },
+                        summary = "Matte charcoal surfaces, embossed track cards, tactile mini-player and classic Click-Wheel player",
+                        icon = ImageVector.vectorResource(AppIcons.Album),
+                    )
+                },
+                Entry("Velvet Arc", "velvet arc crimson red gold vinyl disc editorial") {
+                    ToggleRow(
+                        "Velvet Arc",
+                        theme.velvetArc,
+                        { v -> AppSettings.updateAll { com.opentune.data.settings.velvetArcApplied(it, v) } },
+                        summary = "Deep crimson surfaces, warm gold accents, vertical control dock and half-moon arc vinyl player",
+                        icon = ImageVector.vectorResource(AppIcons.Palette),
+                    )
                 },
                 Entry("Material look", "material you material design expressive m3 flat google pixel android 16 rounded colourful colorful no glass no blur performance slow phone low end battery simple") {
                     ToggleRow(
@@ -1653,7 +1773,7 @@ private fun settingsSections(
                 },
                 Entry("Cover corners", "artwork corner radius round square sharp shape thumbnail") {
                     val cornersWhyNot = when {
-                        ui.playerStyle in listOf(PlayerStyle.VINYL, PlayerStyle.CASSETTE, PlayerStyle.HALO, PlayerStyle.POLAROID) ->
+                        ui.playerStyle in listOf(PlayerStyle.VINYL, PlayerStyle.CASSETTE, PlayerStyle.HALO, PlayerStyle.POLAROID, PlayerStyle.CLICK_WHEEL, PlayerStyle.VELVET_ARC) ->
                             com.opentune.i18n.Tr.f("Not with the {0} player, which draws its own cover", com.opentune.ui.theme.tr(ui.playerStyle.label))
                         !com.opentune.ui.components.playerCoverEdgeToEdge(ui, theme) -> null
                         ui.fullScreenCover -> "Turn off Full-screen cover art to shape the cover"
@@ -1967,6 +2087,15 @@ private fun settingsSections(
                             else -> "Only with the Fluid and Focus zoom lyrics animations"
                         })
                 },
+                Entry("Floating lyrics utility pills", "lyrics translate romanize offset sync buttons pills") {
+                    ToggleRow(
+                        "Floating lyrics utility pills",
+                        ui.lyricsFloatingPills,
+                        { v -> AppSettings.updateUi { it.copy(lyricsFloatingPills = v) } },
+                        summary = "Shows quick Romanize and Sync Offset glass pills on the right edge of Lyrics",
+                        icon = ImageVector.vectorResource(AppIcons.Translate),
+                    )
+                },
                 Entry("Lyrics take the screen", "hide controls idle focus fullscreen lyrics auto") {
                     ToggleRow("Lyrics take the screen", ui.lyricsFocus, { v -> AppSettings.updateUi { it.copy(lyricsFocus = v) } }, summary = "Hides the lyrics controls after a few seconds", icon = ImageVector.vectorResource(AppIcons.Lyrics))
                 },
@@ -2105,14 +2234,14 @@ private fun settingsSections(
                                 val (copied, skipped) = com.opentune.data.download.Downloads.exportExisting(context.applicationContext)
                                 val note = buildString {
                                     append(if (copied == 1) "1 song" else com.opentune.i18n.Tr.f("{0} songs", copied))
-                                    append(" copied to Music/NepTune")
+                                    append(" copied to Music/Arhym")
                                     if (skipped > 0) append(com.opentune.i18n.Tr.f("; {0} in a format other apps can't play, download them again to export", skipped))
                                 }
                                 if (copied > 0 || skipped > 0) com.opentune.data.Pills.done(note, context)
                             }
                         },
                         summary = if (com.opentune.data.download.DownloadExport.supported)
-                            "Also saves each download to Music/NepTune as AAC (M4A) or FLAC, so other music apps can play it"
+                            "Also saves each download to Music/Arhym as AAC (M4A) or FLAC, so other music apps can play it"
                         else "Needs Android 10 or newer",
                         icon = ImageVector.vectorResource(AppIcons.DownloadDone),
                         enabled = com.opentune.data.download.DownloadExport.supported,
@@ -2181,15 +2310,6 @@ private fun settingsSections(
                         }
                     }, summary = if (playlistCacheBytes > 0) com.opentune.i18n.Tr.f("Using {0}", Formatter.formatShortFileSize(context, playlistCacheBytes)) else "None kept",
                         icon = ImageVector.vectorResource(AppIcons.DeleteSweep), enabled = lib.cachePlaylists)
-                },
-                Entry("Delete downloaded updates", "apk update installer free space") {
-                    NavRow("Delete downloaded updates", {
-                        scope.launch {
-                            withContext(Dispatchers.IO) { Updater.deleteCached(context) }
-                            updateBytes = 0
-                            message = "Downloaded updates deleted."
-                        }
-                    }, summary = if (updateBytes > 0) com.opentune.i18n.Tr.f("Using {0}", Formatter.formatShortFileSize(context, updateBytes)) else "None kept", icon = ImageVector.vectorResource(AppIcons.DeleteSweep))
                 },
                 Entry("Clear image cache", "artwork") {
                     NavRow("Clear image cache", {
@@ -2265,28 +2385,6 @@ private fun settingsSections(
             ),
         ),
         Section(
-            "Discord",
-            listOfNotNull(
-                Entry("Show on Discord", "discord rich presence status listening activity profile sign out disconnect") {
-                    val who = discord
-                    ServiceRow(
-                        ServiceKind.Discord, "Discord",
-                        connectedAs = who?.let { com.opentune.i18n.Tr.f("Connected as {0}", it.name) },
-                        detail = when {
-                            who == null -> "Show the song you play on your Discord profile"
-                            !discordOn -> "Off: nothing shows on your profile"
-                            discordProblem != null -> discordProblem!!
-                            discordStatus == com.opentune.data.discord.DiscordRpc.Status.Ready -> "Showing what you play on your profile"
-                            else -> "Shows what you play on your profile while music plays"
-                        },
-                        onClick = { if (who == null) onOpenDiscord() else com.opentune.data.discord.DiscordRpc.setEnabled(!discordOn) },
-                        actions = listOf(ServiceAction("Disconnect", danger = true) { com.opentune.data.discord.DiscordRpc.signOut() }),
-                        trailing = if (who != null) { { AppSwitch(discordOn, { v -> com.opentune.data.discord.DiscordRpc.setEnabled(v) }) } } else null,
-                    )
-                },
-            ),
-        ),
-        Section(
             "Last.fm (optional)",
             listOfNotNull(
                 Entry("Last.fm scrobbling", "scrobble lastfm audioscrobbler history sign out disconnect") {
@@ -2351,6 +2449,42 @@ private fun settingsSections(
                 Entry("Hide device volume bar", "system volume panel keys") {
                     ToggleRow("Hide device volume bar", ui.hideDeviceVolumeBar, { v -> AppSettings.updateUi { it.copy(hideDeviceVolumeBar = v) } }, summary = "Volume keys work without Android's panel", icon = ImageVector.vectorResource(AppIcons.VolumeUp), enabled = !ui.hideVolumeBar, disabledReason = "Only while the player's volume bar is shown")
                 },
+                Entry("Frosted track info capsule", "player glass capsule title artist radio heart") {
+                    ToggleRow(
+                        "Frosted track info capsule",
+                        ui.playerGlassCapsule,
+                        { v -> AppSettings.updateUi { it.copy(playerGlassCapsule = v) } },
+                        summary = "Wraps title, artist, radio, and favorite controls in a frosted glass capsule",
+                        icon = ImageVector.vectorResource(AppIcons.Album),
+                    )
+                },
+                Entry("Circular frosted transport controls", "player play pause skip glass buttons bloom") {
+                    ToggleRow(
+                        "Circular frosted transport controls",
+                        ui.playerGlassTransport,
+                        { v -> AppSettings.updateUi { it.copy(playerGlassTransport = v) } },
+                        summary = "Circular frosted Play/Pause and skip buttons with elastic press bloom",
+                        icon = ImageVector.vectorResource(AppIcons.PlayCircle),
+                    )
+                },
+                Entry("Floating player header pills", "player top bar collapse devices cast connect") {
+                    ToggleRow(
+                        "Floating player header pills",
+                        ui.playerTopPills,
+                        { v -> AppSettings.updateUi { it.copy(playerTopPills = v) } },
+                        summary = "Circular collapse and Devices/Cast pills in the Now Playing top bar",
+                        icon = ImageVector.vectorResource(AppIcons.Devices),
+                    )
+                },
+                Entry("Accent section dividers", "home dividers accent color section header speed dial") {
+                    ToggleRow(
+                        "Accent section dividers",
+                        ui.homeAccentDividers,
+                        { v -> AppSettings.updateUi { it.copy(homeAccentDividers = v) } },
+                        summary = "Accent-coloured bars, dividers, and framed greeting & Speed Dial cards on Home",
+                        icon = ImageVector.vectorResource(AppIcons.Palette),
+                    )
+                },
                 Entry("Lyrics preview", "player lyrics line apple music classic theme") {
                     ToggleRow("Lyrics preview", ui.lyricsPreview, { v -> AppSettings.updateUi { it.copy(lyricsPreview = v) } },
                         summary = "Show the current lyric on the player in every theme", icon = ImageVector.vectorResource(AppIcons.Lyrics))
@@ -2369,33 +2503,15 @@ private fun settingsSections(
         Section(
             "Advanced",
             listOf(
-                Entry("What's new", "release notes changelog version highlights") {
-                    NavRow("What's new", { showWhatsNew = true }, summary = com.opentune.i18n.Tr.f("Highlights and improvements in {0}", BuildConfig.VERSION_NAME), icon = ImageVector.vectorResource(AppIcons.FiberNew))
+                Entry("About Arhym", "arhym version tagline info") {
+                    SettingRow(
+                        "Arhym",
+                        summary = com.opentune.i18n.Tr.f("Your Sound, Your Rhythm · v{0}", BuildConfig.VERSION_NAME),
+                        icon = ImageVector.vectorResource(AppIcons.Info),
+                    )
                 },
                 Entry("Show the welcome again", "welcome onboarding first run start intro pick artists setup") {
                     NavRow("Show the welcome again", { com.opentune.data.Welcome.showAgain() }, summary = "Pick artists, choose a look and sign in, as on the first start", icon = ImageVector.vectorResource(AppIcons.WavingHand))
-                },
-                Entry("Check for updates", "new version release download github") {
-                    NavRow("Check for updates", {
-                        // A release already found opens at once; Update still looks for a newer one first.
-                        pendingUpdate?.let { update = it; return@NavRow }
-                        checkingUpdates = true
-                        scope.launch {
-                            try {
-                                when (val r = UpdateCheck.checkNow(context)) {
-                                    is UpdateCheck.Result.Newer -> update = r.release
-                                    UpdateCheck.Result.UpToDate -> message = com.opentune.i18n.Tr.f("You have the latest version ({0}).", BuildConfig.VERSION_NAME)
-                                    UpdateCheck.Result.NoReleases -> message = "No releases are published yet. Builds are on the GitHub branch for now."
-                                    is UpdateCheck.Result.Failed -> message = com.opentune.i18n.Tr.f("Couldn't check: {0}", r.reason)
-                                }
-                            } finally {
-                                checkingUpdates = false
-                            }
-                        }
-                    }, summary = pendingUpdate?.let { com.opentune.i18n.Tr.f("NepTune {0} is ready to install. You have {1}.", it.version, BuildConfig.VERSION_NAME) } ?: com.opentune.i18n.Tr.f("Current version: {0}", BuildConfig.VERSION_NAME), icon = ImageVector.vectorResource(AppIcons.Update), dot = pendingUpdate != null, busy = checkingUpdates)
-                },
-                Entry("Check for updates automatically", "update new version release auto") {
-                    ToggleRow("Check for updates automatically", ui.checkForUpdates, { v -> AppSettings.updateUi { it.copy(checkForUpdates = v) }; com.opentune.data.UpdateCheck.schedule(context) }, summary = "Checks GitHub for new versions and offers updates", icon = ImageVector.vectorResource(AppIcons.Autorenew))
                 },
                 Entry("Count this phone in usage numbers", "anonymous usage statistics analytics counter privacy telemetry") {
                     ToggleRow(
@@ -2406,36 +2522,12 @@ private fun settingsSections(
                         icon = ImageVector.vectorResource(AppIcons.Info),
                     )
                 },
-                Entry("NepTune community", "github discord community addons developer") { CommunityBanner() },
-                Entry("Contributors", "contributors github community helpers developers") {
-                    NavRow("Contributors", { contributorsOpen = true }, summary = "The people who pitch in with fixes and improvements", icon = ImageVector.vectorResource(AppIcons.People))
-                },
-                Entry("Support NepTune", "donate upi pay money tip support developer") {
-                    NavRow("Support NepTune", { supportDialog = true }, summary = "A small thank-you helps keep NepTune going", icon = ImageVector.vectorResource(AppIcons.Favorite))
-                },
-                Entry("Star on GitHub", "star github rate like") {
-                    NavRow("Star on GitHub", {
-                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, com.opentune.ui.components.Support.REPO.toUri())) }
-                    }, summary = "Helps other people find NepTune", icon = ImageVector.vectorResource(AppIcons.Star))
-                },
-                Entry("Source code", "github open source license gpl") {
-                    NavRow("Source code", {
-                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, links.github.toUri())) }
-                    }, summary = links.github.removePrefix("https://").trimEnd('/') + " · GPL v3", icon = ImageVector.vectorResource(AppIcons.Code))
-                },
-            ) + followEntries(links, context) + listOf(
-                Entry("justshivv", "github developer creator justshivv") {
-                    DeveloperCard("justshivv", "https://avatars.githubusercontent.com/u/78946189?v=4", "https://github.com/justshivv")
-                },
-                Entry("aerluc", "github developer aerluc") {
-                    DeveloperCard("aerluc", "https://avatars.githubusercontent.com/u/122277259?v=4", "https://github.com/aerluc")
-                },
                 Entry("Export diagnostics", "log share troubleshooting bug report") {
                     NavRow("Export diagnostics", {
                         scope.launch {
                             val log = LogExport.recent()
                             val send = Intent(Intent.ACTION_SEND).setType("text/plain")
-                                .putExtra(Intent.EXTRA_SUBJECT, com.opentune.i18n.Tr.f("NepTune {0} log", BuildConfig.VERSION_NAME))
+                                .putExtra(Intent.EXTRA_SUBJECT, com.opentune.i18n.Tr.f("Arhym {0} log", BuildConfig.VERSION_NAME))
                                 .putExtra(Intent.EXTRA_TEXT, log)
                             context.startActivity(Intent.createChooser(send, "Share log"))
                         }

@@ -116,31 +116,50 @@ private fun Photo(url: String?) {
  * Music session straight over the home Wi-Fi, encrypted. Nothing goes through a server.
  */
 @Composable
-private fun SignInWithPhone(onClose: () -> Unit) {
+internal fun SignInWithPhone(onClose: () -> Unit) {
     var attempt by remember { mutableIntStateOf(0) }
     var receiver by remember { mutableStateOf<PairingReceiver?>(null) }
     var status by remember { mutableStateOf("Preparing a private connection…") }
     var done by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
+    var manualOpen by remember { mutableStateOf(false) }
+    var cookieInput by remember { mutableStateOf("") }
+    var manualError by remember { mutableStateOf<String?>(null) }
     DisposableEffect(attempt) { onDispose { receiver?.close() } }
     LaunchedEffect(attempt) {
         receiver = null; done = false; failed = false
         try {
-            // Last.fm too, if the person ticks it on the phone. Not Discord: the card here goes
-            // through the Discord app on this computer, which needs no token.
-            val current = withContext(Dispatchers.IO) { PairingReceiver(take = setOf(PairingExtras.LASTFM)) }
+            // Last.fm and Connect multi-device group too, when signing in from your phone.
+            val current = withContext(Dispatchers.IO) { PairingReceiver(take = setOf(PairingExtras.LASTFM, PairingExtras.CONNECT)) }
             receiver = current
-            status = "On your phone, open NepTune, go to Settings, then Link a device, then Computer, and scan this code. Approve it on the phone, where you can sign this computer in to Last.fm too. Both must be on the same network; the code lasts two minutes. This computer is at ${current.offer.host}."
+            status = "On your phone, open Arhym, go to Settings, then Link a device, then Computer, and scan this code. Approve it on the phone to sign in and connect multi-device sync automatically. Both must be on the same network; the code lasts two minutes. This computer is at ${current.offer.host}."
             var lastFm = false
+            var connected = false
             withContext(Dispatchers.IO) {
                 current.receive(extras = { shared ->
                     lastFm = shared.lastFm?.let(LastFmDesktop::adopt) == true
-                    if (lastFm) setOf(PairingExtras.LASTFM) else emptySet()
-                }) { cookie -> AccountStore.signIn(cookie); true }
+                    val group = shared.connect?.let(com.opentune.data.connect.ConnectGroup::parse)
+                    if (group != null) {
+                        DesktopConnect.join(group, bring = false)
+                        connected = true
+                    }
+                    buildSet {
+                        if (lastFm) add(PairingExtras.LASTFM)
+                        if (connected) add(PairingExtras.CONNECT)
+                    }
+                }) { cookie ->
+                    AccountStore.signIn(cookie)
+                    DesktopConnect.syncAccount()
+                    true
+                }
             }
             done = true
-            status = if (lastFm) "Signed in. Your YouTube Music account and Last.fm are on this computer."
-            else "Signed in. Your YouTube Music account is on this computer."
+            status = when {
+                connected && lastFm -> "Signed in with multi-device sync and Last.fm ready."
+                connected -> "Signed in and linked for seamless multi-device control."
+                lastFm -> "Signed in. Your YouTube Music account and Last.fm are on this computer."
+                else -> "Signed in. Your YouTube Music account is on this computer."
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -151,7 +170,7 @@ private fun SignInWithPhone(onClose: () -> Unit) {
                 PairingFailed.Reason.BAD_SESSION -> "A phone reached this computer, but its YouTube Music sign-in wasn't complete. Sign out and in again on the phone, then make a new code."
                 PairingFailed.Reason.TOO_MANY_TRIES -> "Too many connections that weren't your phone. The code was closed to be safe. Make a new one."
                 PairingFailed.Reason.STOPPED -> "The code was closed. Make a new one."
-                else -> "No phone reached this computer in two minutes. Make a new code. If the phone said it couldn't reach the computer, connect both to the same network, and allow NepTune through this computer's firewall for private networks."
+                else -> "No phone reached this computer in two minutes. Make a new code. If the phone said it couldn't reach the computer, connect both to the same network, and allow Arhym through this computer's firewall for private networks."
             }
         } finally {
             receiver?.close(); receiver = null
@@ -169,6 +188,34 @@ private fun SignInWithPhone(onClose: () -> Unit) {
                     offer != null -> Box(Modifier.clip(RoundedCornerShape(16.dp)).background(Color.White).padding(16.dp)) { QrCode(offer.link, 220.dp) }
                 }
                 Text(status, style = MaterialTheme.typography.bodyMedium)
+                if (!done) {
+                    QuietPill(if (manualOpen) "Hide manual sign-in" else "Or paste session cookie instead", {
+                        manualOpen = !manualOpen
+                        manualError = null
+                    })
+                    if (manualOpen) {
+                        WebField(
+                            value = cookieInput,
+                            onChange = { cookieInput = it; manualError = null },
+                            name = "Session cookie",
+                            modifier = Modifier.fillMaxWidth(),
+                            placeholder = "Paste music.youtube.com Cookie header (contains SAPISID=…)",
+                        )
+                        manualError?.let { err ->
+                            Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        }
+                        PageButton("Sign in with cookie", primary = true, enabled = cookieInput.isNotBlank()) {
+                            val trimmed = cookieInput.trim()
+                            if (!trimmed.contains("SAPISID", ignoreCase = true)) {
+                                manualError = "Cookie must include SAPISID from music.youtube.com"
+                            } else {
+                                AccountStore.signIn(trimmed)
+                                done = true
+                                status = "Signed in with session cookie."
+                            }
+                        }
+                    }
+                }
             }
         },
         confirmButton = {

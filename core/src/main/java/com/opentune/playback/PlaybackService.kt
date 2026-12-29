@@ -556,7 +556,7 @@ class PlaybackService : MediaLibraryService() {
                     DspParams(outputGainDb = audioManager?.let(BitPerfectUsb::softwareGainDb) ?: 0f)
                 } else {
                     // Saving an output's settings (OutputEqualizer) doesn't change the sound.
-                    DspParams(eq.forSound(), sound.bassBoost, pb.spatialAudio, pb.clarity, eightDPeriod = sound.eightD.periodSeconds, spacePeriod = sound.space.periodSeconds)
+                    DspParams(eq.forSound(), sound.bassBoost, pb.spatialAudio, pb.clarity, eightDPeriod = sound.eightD.periodSeconds, spacePeriod = sound.space.periodSeconds, karaokeVocalReduce = pb.karaokeVocalReduce)
                 }
             }.distinctUntilChanged().collect { dsp.params = it; bridgeDsp.params = it; tailDsp.params = it }
         }
@@ -3360,9 +3360,16 @@ class PlaybackService : MediaLibraryService() {
         segmentsJob?.cancel()
         val id = item?.mediaId ?: return
         val pb = AppSettings.playback.value
-        if (!pb.sponsorBlock || !isYouTubeId(id)) return
+        val cats = buildSet {
+            if (pb.sponsorBlock) addAll(pb.sponsorBlockCategories)
+            if (pb.introSkip) {
+                add("intro")
+                add("music_offtopic")
+            }
+        }
+        if (cats.isEmpty() || !isYouTubeId(id)) return
         segmentsJob = scope.launch {
-            val segments = SponsorBlock.segments(id, pb.sponsorBlockCategories)
+            val segments = SponsorBlock.segments(id, cats)
             if (segments.isEmpty()) return@launch
             val player = mediaSession?.player ?: return@launch
             var skipped: Set<String> = emptySet()
@@ -3373,7 +3380,9 @@ class PlaybackService : MediaLibraryService() {
                 skipped = SponsorBlock.stillSkipped(skipped, segments, at)
                 val duration = player.duration.takeIf { it != C.TIME_UNSET } ?: 0L
                 val segment = segments.firstOrNull {
-                    it.uuid !in skipped && at >= it.startMs && at < it.endMs - SEGMENT_END_SLACK_MS && SponsorBlock.fits(it, duration)
+                    val allow = if (pb.sponsorBlock && it.category in pb.sponsorBlockCategories) true
+                    else pb.introSkip && (it.category == "intro" || it.category == "music_offtopic") && it.startMs <= 6_000L
+                    allow && it.uuid !in skipped && at >= it.startMs && at < it.endMs - SEGMENT_END_SLACK_MS && SponsorBlock.fits(it, duration)
                 } ?: continue
                 skipped += segment.uuid
                 Log.i(TAG, "SponsorBlock: skipping ${segment.category} ${segment.startMs}-${segment.endMs} ms")

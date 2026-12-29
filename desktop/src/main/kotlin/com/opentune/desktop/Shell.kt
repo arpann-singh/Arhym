@@ -285,31 +285,9 @@ internal fun WindowBackdrop(cover: String?, clear: Boolean = false) {
     val seed = rememberCoverColor(cover, page)
     // Over Windows' material the wash fades out to nothing, leaving the material below it.
     val base = if (clear) page.copy(alpha = 0f) else page
-    val wash by animateColorAsState(if (cover == null) base else tint(seed, page, 0.14f), tween(800), label = "window wash")
+    val wash by animateColorAsState(if (cover == null) base else tint(seed, page, 0.14f), tween(600), label = "window wash")
     Box(Modifier.fillMaxWidth().height(BACKDROP_HEIGHT)) {
-        // The picture itself only where blur is welcome; the wash alone carries the colour otherwise.
-        if (cover != null && !ui.reduceBlur) {
-            // The picture fades out on its own before the foot of the box, so it never ends on a
-            // line, even over Windows' material where the wash on top fades to nothing.
-            androidx.compose.animation.Crossfade(
-                cover, animationSpec = tween(800), label = "window cover",
-                modifier = Modifier.fillMaxSize()
-                    .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
-                    .drawWithContent {
-                        drawContent()
-                        drawRect(COVER_FADE, blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
-                    },
-            ) { url ->
-                coil3.compose.AsyncImage(
-                    url, null,
-                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                        .graphicsLayer { alpha = COVER_ALPHA }
-                        .blur(COVER_BLUR, androidx.compose.ui.draw.BlurredEdgeTreatment.Rectangle),
-                )
-            }
-        }
-        // Thin over the picture at the top, the page colour by the foot, so there's no line where it ends.
+        // Lightweight gradient wash (avoids expensive full-width offscreen blur passes).
         Box(
             Modifier.matchParentSize().background(
                 Brush.verticalGradient(

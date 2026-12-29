@@ -79,9 +79,8 @@ object InnertubeParser {
             topResults.forEach { result ->
                 when (result) {
                     is SearchResult.TopTrack -> {
-                        // The mixed All page stays music-only; music-video uploads
-                        // belong exclusively to the dedicated Videos tab.
-                        if (!result.song.isVideo && seen.add("v:${result.song.videoId}")) add(result)
+                        // Never drop YouTube Music's promoted Top Result even when tagged as OMV/video.
+                        if (seen.add("v:${result.song.videoId}")) add(result)
                     }
                     is SearchResult.Browse -> {
                         if (seen.add("b:${result.item.browseId}")) add(result)
@@ -99,9 +98,9 @@ object InnertubeParser {
                 } else {
                     val fallback = cardCredits.firstOrNull { it.first === renderer }?.second
                     parseResponsiveListItem(renderer, fallback ?: Credits())?.let { song ->
-                        // The mixed All page stays music-only; the dedicated Videos
-                        // filter is the one place music-video uploads belong.
-                        if (song.isVideo == includeVideos && seen.add("v:${song.videoId}")) {
+                        // On dedicated Videos tab, keep videos only; on All/Songs, keep YouTube Music's own ranking
+                        // so official OMV/singles aren't dropped when searching by song title alone.
+                        if ((!includeVideos || song.isVideo) && seen.add("v:${song.videoId}")) {
                             add(SearchResult.Track(song))
                         }
                     }

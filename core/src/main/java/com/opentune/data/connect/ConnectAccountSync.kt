@@ -20,13 +20,13 @@ object ConnectAccountSync {
 
     /** The description that carries [group]. */
     fun description(group: ConnectGroup) =
-        "Lets your NepTune devices find each other. Keep it private; deleting it only stops them joining by themselves.\n$PREFIX${group.encoded}"
+        "Lets your Arhym devices find each other. Keep it private; deleting it only stops them joining by themselves.\n$PREFIX${group.encoded}"
 
     /** The secret in any text from the playlist's page (its JSON as it came), or null. */
     fun secretIn(text: String): ConnectGroup? = SECRET.find(text)?.groupValues?.get(1)?.let(ConnectGroup::parse)
 
-    /** Whether [item] is the playlist kept for Connect, which NepTune never shows. */
-    fun isConnectPlaylist(item: ShelfItem): Boolean = item.title == TITLE || item.title == LEGACY_TITLE
+    /** Whether [item] is the playlist kept for Connect, which Arhym never shows. */
+    fun isConnectPlaylist(item: ShelfItem): Boolean = item.title == TITLE || item.title == LEGACY_TITLE || item.title == "Arhym Connect"
 
     /** The playlist among the account's own, by its title. */
     fun pick(playlists: List<ShelfItem>): ShelfItem? = playlists.firstOrNull { isConnectPlaylist(it) && it.browseId != null }

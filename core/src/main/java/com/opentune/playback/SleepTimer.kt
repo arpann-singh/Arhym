@@ -86,6 +86,13 @@ object PlaybackRequests {
         _revert.tryEmit(Unit)
     }
 
+    @Volatile var replaceUpcomingHandler: ((List<com.opentune.data.model.Song>) -> Unit)? = null
+
+    /** Replaces upcoming tracks in the active player queue (Roadmap C4/F1). */
+    fun replaceUpNext(songs: List<com.opentune.data.model.Song>) {
+        replaceUpcomingHandler?.invoke(songs)
+    }
+
     private val _upgradeResult = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 4)
     /** How an [upgradeQuality] or [revertQuality] request went, in a sentence for the listener. */
     val upgradeResult: kotlinx.coroutines.flow.SharedFlow<String> = _upgradeResult

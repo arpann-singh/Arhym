@@ -3,6 +3,7 @@ package com.opentune.ui.home
 import com.opentune.ui.components.menuClickable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -93,75 +94,129 @@ internal fun SpeedDialSection(
     val shown = items.take(SpeedDial.ON_HOME)
     if (shown.isEmpty()) return
     val pageCount = (shown.size + PER_PAGE - 1) / PER_PAGE
-    Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp)) {
-        Row(
-            Modifier.fillMaxWidth().clickable(onClickLabel = "Show all", onClick = onOpenAll).padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+    val accent = MaterialTheme.colorScheme.primary
+    val useAccent = com.opentune.data.settings.AppSettings.ui.collectAsState().value.homeAccentDividers
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp)) {
+        if (useAccent) {
+            androidx.compose.material3.HorizontalDivider(
+                Modifier.padding(horizontal = SIDE, vertical = 6.dp),
+                color = accent.copy(alpha = 0.16f),
+            )
+        }
+        val cardShape = RoundedCornerShape(24.dp)
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = if (useAccent) SIDE else 0.dp)
+                .then(
+                    if (useAccent) Modifier
+                        .clip(cardShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.72f))
+                        .border(1.dp, accent.copy(alpha = 0.22f), cardShape)
+                        .padding(vertical = 14.dp)
+                    else Modifier,
+                ),
         ) {
-            Artwork(avatarUrl, Modifier.size(48.dp), CircleShape, placeholder = ImageVector.vectorResource(AppIcons.Person))
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                if (strapline.isNotBlank()) {
-                    Text(com.opentune.ui.theme.tr(strapline).uppercase(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(onClickLabel = "Show all", onClick = onOpenAll)
+                    .padding(horizontal = if (useAccent) 14.dp else SIDE, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .border(1.5.dp, accent.copy(alpha = 0.65f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Artwork(avatarUrl, Modifier.size(38.dp), CircleShape, placeholder = ImageVector.vectorResource(AppIcons.Person))
                 }
-                Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    val eyebrow = strapline.takeIf { it.isNotBlank() } ?: "PINNED FAVORITES"
+                    Text(
+                        com.opentune.ui.theme.tr(eyebrow).uppercase(),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = accent,
+                        maxLines = 1,
+                    )
+                    Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                }
+                Box(
+                    Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(accent.copy(alpha = 0.14f))
+                        .border(1.dp, accent.copy(alpha = 0.28f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(ImageVector.vectorResource(AppIcons.KeyboardArrowRight), "Show all", Modifier.size(20.dp), tint = accent)
+                }
             }
-            Icon(ImageVector.vectorResource(AppIcons.KeyboardArrowRight), "Show all", Modifier.size(28.dp))
-        }
-        // The first tile, when it has a menu, points out the press and hold, once.
-        val holdTip = com.opentune.ui.components.rememberTipTarget(
-            com.opentune.data.tips.Tip.HOLD_TILE,
-            "Press and hold a tile for more options.",
-            enabled = shown.first().cardMenu() != null,
-        )
-        val pager = rememberPagerState(pageCount = { pageCount })
-        val onPage = remember(shown, pager.currentPage) {
-            shown.drop(pager.currentPage * PER_PAGE).take(PER_PAGE).mapNotNull { item ->
-                item.videoId?.let { com.opentune.data.model.Song(it, item.title, item.subtitle, item.thumbnailUrl, isVideo = item.video) }
+            val holdTip = com.opentune.ui.components.rememberTipTarget(
+                com.opentune.data.tips.Tip.HOLD_TILE,
+                "Press and hold a tile for more options.",
+                enabled = shown.first().cardMenu() != null,
+            )
+            val pager = rememberPagerState(pageCount = { pageCount })
+            val onPage = remember(shown, pager.currentPage) {
+                shown.drop(pager.currentPage * PER_PAGE).take(PER_PAGE).mapNotNull { item ->
+                    item.videoId?.let { com.opentune.data.model.Song(it, item.title, item.subtitle, item.thumbnailUrl, isVideo = item.video) }
+                }
             }
-        }
-        com.opentune.ui.components.PreloadCandidates("speed-dial", onPage)
-        BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-            val tile = (maxWidth - SIDE * 2 - GAP * 2) / 3
-            // Reserve only occupied rows. A short page must not leave two blank rows
-            // between Speed dial and Quick picks; ease the height when paging.
-            val visibleCount = (shown.size - pager.currentPage * PER_PAGE).coerceIn(1, PER_PAGE)
-            val rows = (visibleCount + 2) / 3
-            // Read while laying out, not composing: the pager isn't composed again on each frame.
-            val pageHeight = animateDpAsState(tile * rows + GAP * (rows - 1), label = "speed-dial-height")
-            HorizontalPager(
-                state = pager,
-                modifier = Modifier.fillMaxWidth().layout { measurable, constraints ->
-                    val h = pageHeight.value.roundToPx().coerceAtLeast(0)
-                    val placeable = measurable.measure(constraints.copy(minHeight = h, maxHeight = h))
-                    layout(placeable.width, h) { placeable.place(0, 0) }
-                },
-                contentPadding = PaddingValues(horizontal = SIDE),
-                pageSpacing = SIDE,
-                verticalAlignment = Alignment.Top,
-            ) { page ->
-                Column(verticalArrangement = Arrangement.spacedBy(GAP)) {
-                    val pageItems = (shown.size - page * PER_PAGE).coerceIn(0, PER_PAGE)
-                    for (row in 0 until (pageItems + 2) / 3) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(GAP)) {
-                            for (column in 0 until 3) {
-                                val item = shown.getOrNull(page * PER_PAGE + row * 3 + column)
-                                if (item != null) SpeedDialTile(item, { onItemClick(item) }, Modifier.size(tile), tip = holdTip.takeIf { page == 0 && row == 0 && column == 0 })
-                                else Spacer(Modifier.size(tile))
+            com.opentune.ui.components.PreloadCandidates("speed-dial", onPage)
+            val innerPad = if (useAccent) 14.dp else SIDE
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                val tile = (maxWidth - innerPad * 2 - GAP * 2) / 3
+                val visibleCount = (shown.size - pager.currentPage * PER_PAGE).coerceIn(1, PER_PAGE)
+                val rows = (visibleCount + 2) / 3
+                val pageHeight = animateDpAsState(tile * rows + GAP * (rows - 1), label = "speed-dial-height")
+                HorizontalPager(
+                    state = pager,
+                    modifier = Modifier.fillMaxWidth().layout { measurable, constraints ->
+                        val h = pageHeight.value.roundToPx().coerceAtLeast(0)
+                        val placeable = measurable.measure(constraints.copy(minHeight = h, maxHeight = h))
+                        layout(placeable.width, h) { placeable.place(0, 0) }
+                    },
+                    contentPadding = PaddingValues(horizontal = innerPad),
+                    pageSpacing = innerPad,
+                    verticalAlignment = Alignment.Top,
+                ) { page ->
+                    Column(verticalArrangement = Arrangement.spacedBy(GAP)) {
+                        val pageItems = (shown.size - page * PER_PAGE).coerceIn(0, PER_PAGE)
+                        for (row in 0 until (pageItems + 2) / 3) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(GAP)) {
+                                for (column in 0 until 3) {
+                                    val item = shown.getOrNull(page * PER_PAGE + row * 3 + column)
+                                    if (item != null) SpeedDialTile(item, { onItemClick(item) }, Modifier.size(tile), tip = holdTip.takeIf { page == 0 && row == 0 && column == 0 })
+                                    else Spacer(Modifier.size(tile))
+                                }
                             }
                         }
                     }
                 }
             }
-        }
-        if (pageCount > 1) {
-            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.Center) {
-                repeat(pageCount) { i ->
-                    val on = pager.currentPage == i
-                    Box(
-                        Modifier.padding(horizontal = 3.dp).size(8.dp).clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = if (on) 0.9f else 0.3f)),
-                    )
+            if (pageCount > 1) {
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 14.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    repeat(pageCount) { i ->
+                        val on = pager.currentPage == i
+                        val dotW by animateDpAsState(if (on) 22.dp else 6.dp, label = "sdDot")
+                        Box(
+                            Modifier
+                                .padding(horizontal = 3.dp)
+                                .height(6.dp)
+                                .width(dotW)
+                                .clip(CircleShape)
+                                .background(if (on) accent else accent.copy(alpha = 0.28f)),
+                        )
+                    }
                 }
             }
         }
@@ -196,6 +251,7 @@ private fun SpeedDialTile(item: ShelfItem, onClick: () -> Unit, modifier: Modifi
             .menuAnchor(anchor, view)
             .clip(RoundedCornerShape(TILE_CORNER))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f), RoundedCornerShape(TILE_CORNER))
             .readyOnPress((menu as? CardMenu.ForSong)?.song)
             .then(
                 if (menu == null) Modifier.clickable(onClick = onClick)
@@ -210,7 +266,7 @@ private fun SpeedDialTile(item: ShelfItem, onClick: () -> Unit, modifier: Modifi
     }
 }
 
-private val TILE_CORNER = 10.dp
+private val TILE_CORNER = 14.dp
 
 /** A tile's cover, shade and name, shared by the tile and its lifted copy. */
 @Composable
@@ -272,5 +328,5 @@ fun SpeedDialScreen(contentPadding: PaddingValues, onItemClick: (ShelfItem) -> U
 }
 
 private const val PER_PAGE = 9
-private val SIDE = 16.dp
-private val GAP = 8.dp
+private val SIDE = 20.dp
+private val GAP = 10.dp

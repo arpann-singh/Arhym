@@ -32,7 +32,7 @@ internal class StartupSelection(
     private val picked: (String) -> ExternalStreams.Rendition? = { id -> ExternalStreams.cached(id)?.takeIf { it.picked } },
     /** Whether JioSaavn may be tried before YouTube's own stream: whenever external sources are allowed, not only at Max. */
     private val saavnWanted: () -> Boolean = { ExternalStreams.allowed(false) },
-    private val lookupBudgetMs: Long = 6_000L,
+    private val lookupBudgetMs: Long = if (AppSettings.playback.value.fastStreamStart) 900L else 6_000L,
     private val findJioSaavn: suspend (Song, Long) -> ExternalStreams.Rendition? = ExternalStreams::findJioSaavn,
     /**
      * Whether this song may start on a lossless file now: the one playing, or one of the next two

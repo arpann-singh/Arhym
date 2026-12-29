@@ -46,85 +46,30 @@ internal object Logging {
  * newer one shows a banner with a link to its release page.
  */
 internal object Updates {
-    const val LATEST_PAGE = "https://github.com/justshivv/Opentune/releases/latest"
-    private const val EVERY_MS = 12L * 60 * 60 * 1000
-    private val TAG = Regex("""/releases/tag/v?([0-9][0-9A-Za-z.\-]*)$""")
-
+    const val LATEST_PAGE = ""
     data class Found(val version: String, val page: String)
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val prefs by lazy { appContext.getSharedPreferences("updates", 0) }
-    private val client by lazy { Http.client.newBuilder().followRedirects(false).followSslRedirects(false).callTimeout(10, TimeUnit.SECONDS).build() }
-
-    private val _enabled = MutableStateFlow(true)
-    /** Settings → About → Check for updates. */
+    private val _enabled = MutableStateFlow(false)
     val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
 
     private val _found = MutableStateFlow<Found?>(null)
-    /** A newer release, when one was found. */
     val found: StateFlow<Found?> = _found.asStateFlow()
 
     private val _checking = MutableStateFlow(false)
     val checking: StateFlow<Boolean> = _checking.asStateFlow()
 
     private val _checked = MutableStateFlow(0L)
-    /** When the last check answered, or 0. */
     val checked: StateFlow<Long> = _checked.asStateFlow()
 
     private val _dismissed = MutableStateFlow<String?>(null)
-    /** The version whose banner was closed: not shown again for that one. */
     val dismissed: StateFlow<String?> = _dismissed.asStateFlow()
 
-    fun start() {
-        _enabled.value = prefs.getBoolean("enabled", true)
-        _dismissed.value = prefs.getString("dismissed", null)
-        _checked.value = prefs.getLong("checked", 0L)
-        prefs.getString("found", null)?.let { v -> if (newer(v, BuildConfig.VERSION_NAME)) _found.value = Found(v, pageFor(v)) }
-        if (_enabled.value && System.currentTimeMillis() - _checked.value > EVERY_MS) scope.launch { check() }
-    }
+    fun start() {}
+    fun setEnabled(on: Boolean) { _enabled.value = false; _found.value = null }
+    fun dismiss(version: String) { _dismissed.value = version }
+    fun checkNow() {}
 
-    fun setEnabled(on: Boolean) {
-        _enabled.value = on
-        prefs.edit().putBoolean("enabled", on).apply()
-        if (!on) _found.value = null else scope.launch { check() }
-    }
-
-    fun dismiss(version: String) {
-        _dismissed.value = version
-        prefs.edit().putString("dismissed", version).apply()
-    }
-
-    fun checkNow() { scope.launch { check() } }
-
-    private fun pageFor(version: String) = "https://github.com/justshivv/Opentune/releases/tag/v$version"
-
-    private suspend fun check() = withContext(Dispatchers.IO) {
-        if (_checking.value) return@withContext
-        _checking.value = true
-        try {
-            val latest = runCatching { latestVersion() }.onFailure { System.err.println("[updates] ${it.message}") }.getOrNull() ?: return@withContext
-            val now = System.currentTimeMillis()
-            _checked.value = now
-            val edit = prefs.edit().putLong("checked", now)
-            if (newer(latest, BuildConfig.VERSION_NAME)) {
-                _found.value = Found(latest, pageFor(latest))
-                edit.putString("found", latest)
-            } else {
-                _found.value = null
-                edit.remove("found")
-            }
-            edit.apply()
-        } finally {
-            _checking.value = false
-        }
-    }
-
-    private fun latestVersion(): String {
-        client.newCall(Request.Builder().url(LATEST_PAGE).head().build()).execute().use { r ->
-            val location = r.header("Location") ?: error("No redirect (HTTP ${r.code})")
-            return versionIn(location) ?: error("No version in $location")
-        }
-    }
+    private val TAG = Regex("""/releases/tag/v?([0-9][0-9A-Za-z.\-]*)$""")
 
     /** The version in a release page's address, without its "v". */
     fun versionIn(url: String): String? = TAG.find(url.substringBefore('?'))?.groupValues?.get(1)

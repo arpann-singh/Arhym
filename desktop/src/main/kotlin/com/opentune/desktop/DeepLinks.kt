@@ -41,7 +41,7 @@ internal object DeepLinks {
         RoomCode.parse(text)?.takeIf { text.contains("://") }?.let { return Target.Room(it) }
         ConnectGroup.parse(text)?.takeIf { text.contains("://") }?.let { return Target.Connect(it) }
         val uri = runCatching { URI(text) }.getOrNull() ?: return null
-        if (!uri.scheme.equals("opentune", ignoreCase = true)) return null
+        if (!uri.scheme.equals("opentune", ignoreCase = true) && !uri.scheme.equals("arhym", ignoreCase = true)) return null
         val id = uri.path.orEmpty().trim('/').takeIf { '/' !in it } ?: return null
         return when (uri.host?.lowercase()) {
             "song" -> id.takeIf(VIDEO::matches)?.let(Target::Song)
@@ -87,7 +87,7 @@ internal object DeepLinks {
         val command = "\"$exe\" \"%1\""
         if (runCatching { Advapi32Util.registryGetStringValue(WinReg.HKEY_CURRENT_USER, "$root\\shell\\open\\command", "") }.getOrNull() == command) return
         Advapi32Util.registryCreateKey(WinReg.HKEY_CURRENT_USER, root)
-        Advapi32Util.registrySetStringValue(WinReg.HKEY_CURRENT_USER, root, "", "URL:NepTune")
+        Advapi32Util.registrySetStringValue(WinReg.HKEY_CURRENT_USER, root, "", "URL:Arhym")
         Advapi32Util.registrySetStringValue(WinReg.HKEY_CURRENT_USER, root, "URL Protocol", "")
         Advapi32Util.registryCreateKey(WinReg.HKEY_CURRENT_USER, "$root\\DefaultIcon")
         Advapi32Util.registrySetStringValue(WinReg.HKEY_CURRENT_USER, "$root\\DefaultIcon", "", "\"$exe\",0")
@@ -99,8 +99,8 @@ internal object DeepLinks {
     internal fun desktopEntry(exec: String) = """
         [Desktop Entry]
         Type=Application
-        Name=NepTune
-        Comment=Opens opentune:// links in NepTune
+        Name=Arhym
+        Comment=Opens opentune:// links in Arhym
         Exec="${exec.replace("\"", "\\\"")}" %u
         Terminal=false
         NoDisplay=true

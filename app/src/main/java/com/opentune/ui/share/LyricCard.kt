@@ -41,6 +41,7 @@ import com.opentune.ui.theme.Icon
 import androidx.compose.material3.MaterialTheme
 import com.opentune.ui.theme.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -83,7 +84,14 @@ object LyricCard {
 
     fun height(story: Boolean) = if (story) STORY_HEIGHT else HEIGHT
 
-    fun draw(cover: Bitmap?, lines: List<String>, title: String, artist: String, story: Boolean = false): Bitmap {
+    fun draw(
+        cover: Bitmap?,
+        lines: List<String>,
+        title: String,
+        artist: String,
+        story: Boolean = false,
+        cardTheme: com.opentune.data.settings.LyricCardTheme = com.opentune.data.settings.LyricCardTheme.AUTO,
+    ): Bitmap {
         val w = WIDTH.toFloat()
         val h = height(story).toFloat()
         val out = Bitmap.createBitmap(WIDTH, height(story), Bitmap.Config.ARGB_8888)
@@ -93,29 +101,58 @@ object LyricCard {
         val square = cover?.let(ShareCard::centerSquare)
         val tone = square?.let(::averageColour) ?: Color.rgb(70, 60, 90)
 
-        if (square != null) {
-            // The background: the cover, blurred over the whole card, darkened enough that
-            // white lines read on any cover, and most at the foot where the title sits.
-            ShareCard.drawBlurredCover(c, square, w, h)
-            paint.shader = LinearGradient(0f, 0f, 0f, h, intArrayOf(Color.argb(95, 0, 0, 0), Color.argb(120, 0, 0, 0), Color.argb(190, 0, 0, 0)), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
-            c.drawRect(0f, 0f, w, h, paint)
-        } else {
-            // No cover: a colour deepening to near black, with a soft glow from the top corner.
-            paint.shader = LinearGradient(0f, 0f, 0f, h, intArrayOf(shade(tone, 0.55f), shade(tone, 0.28f), Color.rgb(14, 12, 14)), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
-            c.drawRect(0f, 0f, w, h, paint)
-            paint.shader = RadialGradient(w * 0.15f, 0f, w * 0.9f, Color.argb(70, Color.red(tone), Color.green(tone), Color.blue(tone)), Color.TRANSPARENT, Shader.TileMode.CLAMP)
-            c.drawRect(0f, 0f, w, h, paint)
+        when (cardTheme) {
+            com.opentune.data.settings.LyricCardTheme.VELVET_ARC -> {
+                paint.shader = LinearGradient(
+                    0f, 0f, 0f, h,
+                    intArrayOf(Color.rgb(79, 7, 11), Color.rgb(60, 4, 7), Color.rgb(39, 2, 4)),
+                    floatArrayOf(0f, 0.5f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+                c.drawRect(0f, 0f, w, h, paint)
+            }
+            com.opentune.data.settings.LyricCardTheme.GRAPHITE_CLASSIC -> {
+                paint.shader = LinearGradient(
+                    0f, 0f, 0f, h,
+                    intArrayOf(Color.rgb(40, 41, 45), Color.rgb(29, 30, 33), Color.rgb(19, 20, 22)),
+                    floatArrayOf(0f, 0.5f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+                c.drawRect(0f, 0f, w, h, paint)
+            }
+            com.opentune.data.settings.LyricCardTheme.AUTO -> {
+                if (square != null) {
+                    ShareCard.drawBlurredCover(c, square, w, h)
+                    paint.shader = LinearGradient(0f, 0f, 0f, h, intArrayOf(Color.argb(95, 0, 0, 0), Color.argb(120, 0, 0, 0), Color.argb(190, 0, 0, 0)), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+                    c.drawRect(0f, 0f, w, h, paint)
+                } else {
+                    paint.shader = LinearGradient(0f, 0f, 0f, h, intArrayOf(shade(tone, 0.55f), shade(tone, 0.28f), Color.rgb(14, 12, 14)), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
+                    c.drawRect(0f, 0f, w, h, paint)
+                    paint.shader = RadialGradient(w * 0.15f, 0f, w * 0.9f, Color.argb(70, Color.red(tone), Color.green(tone), Color.blue(tone)), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+                    c.drawRect(0f, 0f, w, h, paint)
+                }
+            }
         }
         paint.shader = null
 
         val margin = w * 0.075f
-        val ink = Color.WHITE
-        val soft = Color.argb(185, 255, 255, 255)
+        val ink = when (cardTheme) {
+            com.opentune.data.settings.LyricCardTheme.VELVET_ARC -> Color.rgb(255, 244, 234)
+            else -> Color.WHITE
+        }
+        val accentInk = when (cardTheme) {
+            com.opentune.data.settings.LyricCardTheme.VELVET_ARC -> Color.rgb(247, 185, 40)
+            else -> Color.argb(235, 255, 255, 255)
+        }
+        val soft = when (cardTheme) {
+            com.opentune.data.settings.LyricCardTheme.VELVET_ARC -> Color.rgb(226, 180, 174)
+            else -> Color.argb(185, 255, 255, 255)
+        }
 
         // The app's mark and name, top right.
         val brandH = w * 0.04f
         val brandY = margin + brandH / 2f
-        ShareCard.drawBrand(c, w - margin, brandY, brandH, Color.argb(235, 255, 255, 255))
+        ShareCard.drawBrand(c, w - margin, brandY, brandH, accentInk)
 
         // At the foot: the cover, small and rounded, with the title and artist.
         val thumb = w * 0.12f
@@ -127,7 +164,11 @@ object LyricCard {
             c.drawBitmap(square, null, thumbRect, image)
             c.restore()
         }
-        val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; textSize = w * 0.036f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
+        val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (cardTheme == com.opentune.data.settings.LyricCardTheme.VELVET_ARC) accentInk else ink
+            textSize = w * 0.036f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
         val artistPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = soft; textSize = w * 0.03f }
         val textX = if (square != null) thumbRect.right + w * 0.035f else margin
         val textMax = w - textX - margin
@@ -150,7 +191,7 @@ object LyricCard {
                     .build()
             }
             val total = layouts.sumOf { it.height } + gap * (layouts.size - 1)
-            if (total <= area.height() || size < w * 0.035f) break
+            if (total <= area.height() || size < w * 0.022f) break
             size *= 0.93f
         }
         // A post starts the lines at the top; a story, with height to spare, centres them.
@@ -214,12 +255,15 @@ fun LyricCardSheet(
     val scope = rememberCoroutineScope()
     val picked = remember {
         mutableStateListOf<Int>().apply {
-            if (!pickable) addAll(lines.indices.take(LyricCard.MAX_LINES))
+            if (!pickable) addAll(lines.indices)
             else if (startAt in lines.indices) add(startAt)
         }
     }
     val canVideo = timed != null && timed.size == lines.size
     var kind by remember { mutableStateOf(if (canVideo) ShareKind.VIDEO else ShareKind.IMAGE) }
+    val uiSettings by com.opentune.data.settings.AppSettings.ui.collectAsState()
+    val cardTheme = uiSettings.lyricCardTheme
+    val fast720p = uiSettings.videoFast720p
     var story by remember { mutableStateOf(false) }
     // The video's own choices.
     var videoCard by remember { mutableStateOf(false) }
@@ -248,6 +292,13 @@ fun LyricCardSheet(
         movingDone = true
     }
     val chosen = picked.sorted().map { lines[it] }
+    val slides = remember(chosen) {
+        if (chosen.isEmpty()) emptyList() else chosen.chunked(LyricCard.MAX_LINES)
+    }
+    var slideIndex by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    LaunchedEffect(slides.size) {
+        if (slideIndex >= slides.size) slideIndex = (slides.size - 1).coerceAtLeast(0)
+    }
     // The video's lines: everything from the first picked to the last, so the song's words
     // between them aren't skipped while it plays.
     val videoLines = remember(picked.toList(), timed) {
@@ -255,18 +306,20 @@ fun LyricCardSheet(
         val sorted = picked.sorted()
         if (sorted.isEmpty()) emptyList() else LyricVideo.span(t.subList(sorted.first(), sorted.last() + 1))
     }
-    LaunchedEffect(chosen, story, cover, coverDone, kind) {
+    LaunchedEffect(chosen, slideIndex, story, cardTheme, cover, coverDone, kind) {
         if (kind != ShareKind.IMAGE) return@LaunchedEffect
-        preview = if (chosen.isEmpty() || !coverDone) null else withContext(Dispatchers.Default) { LyricCard.draw(cover, chosen, song.title, song.artist, story) }
+        val slideLines = slides.getOrNull(slideIndex).orEmpty()
+        preview = if (slideLines.isEmpty() || !coverDone) null else withContext(Dispatchers.Default) {
+            LyricCard.draw(cover, slideLines, song.title, song.artist, story, cardTheme)
+        }
     }
     val useMotion = backdrop == Backdrop.ANIMATED && moving != null
     val video = remember(videoLines, cover, coverDone, useMotion, moving, videoCard, showLogo) {
         if (videoLines.isEmpty() || !coverDone) null
         else LyricVideo(videoLines, cover, moving.takeIf { useMotion }, song.title, song.artist, if (videoCard) LyricVideo.Layout.CARD else LyricVideo.Layout.STORY, showLogo)
     }
-    // Making the video: how far along, 0 to 1, while it runs.
     var making by remember { mutableStateOf<Float?>(null) }
-    // The video playing in the sheet, drawn small from the same frames it will be made of.
+    var makingJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var frame by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     LaunchedEffect(video, kind) {
         frame = null
@@ -291,16 +344,17 @@ fun LyricCardSheet(
         }
     }
     var made by remember { mutableStateOf<java.io.File?>(null) }
-    LaunchedEffect(video, withSong) { made = null }
+    LaunchedEffect(video, withSong, fast720p) { made = null }
     fun makeVideo(then: (java.io.File) -> Unit) {
         made?.let { return then(it) }
         if (videoLines.isEmpty() || making != null) return
         val lines = videoLines
         making = 0f
-        scope.launch {
+        makingJob = scope.launch {
             val result = runCatching {
-                // Its frames at full size, drawn side by side by copies of it.
-                val make = { LyricVideo(lines, cover, moving.takeIf { useMotion }, song.title, song.artist, if (videoCard) LyricVideo.Layout.CARD else LyricVideo.Layout.STORY, showLogo) }
+                val vidW = if (fast720p) 720 else LyricVideo.WIDTH
+                val vidH = if (fast720p) 1280 else LyricVideo.HEIGHT
+                val make = { LyricVideo(lines, cover, moving.takeIf { useMotion }, song.title, song.artist, if (videoCard) LyricVideo.Layout.CARD else LyricVideo.Layout.STORY, showLogo, width = vidW, height = vidH) }
                 val startMs = LyricVideo.startOf(lines)
                 val lengthMs = LyricVideo.lengthOf(lines)
                 // The song is read while the frames are drawn, not before them.
@@ -308,7 +362,7 @@ fun LyricCardSheet(
                     // A song that can't be read leaves the video without it, never fails it.
                     runCatching { VideoFiles.audioSource(song.videoId)?.let { source -> LyricVideoEncoder.audio(source, startMs - offsetMs, startMs - offsetMs + lengthMs) } }.getOrNull()
                 } else null
-                val file = VideoFiles.fresh(context, "NepTune-lyrics-${song.videoId}.mp4")
+                val file = VideoFiles.fresh(context, "Arhym-lyrics-${song.videoId}.mp4")
                 // OpenGL wants one thread for all of its calls.
                 val thread = java.util.concurrent.Executors.newSingleThreadExecutor()
                 try {
@@ -329,7 +383,7 @@ fun LyricCardSheet(
     val list = rememberLazyListState()
     // Open on the line being sung, a little way down so the lines before it show too.
     LaunchedEffect(Unit) { if (pickable && startAt > 0) list.scrollToItem((startAt - 2).coerceAtLeast(0)) }
-    val fileName = "NepTune-lyrics-${song.videoId}${if (story) "-story" else ""}.png"
+    val fileName = "Arhym-lyrics-${song.videoId}${if (story) "-story" else ""}.png"
     val isVideo = kind == ShareKind.VIDEO
     val ready = if (isVideo) video != null && making == null else preview != null
     FloatingCard(
@@ -339,9 +393,11 @@ fun LyricCardSheet(
         subtitle = when {
             making != null -> com.opentune.i18n.Tr.f("Making the video… {0}%", ((making ?: 0f) * 100).toInt())
             isVideo && !pickable -> "The lines you picked, sung over the song."
+            !pickable && slides.size > 1 -> "${chosen.size} lines · ${slides.size} carousel slides"
             !pickable -> "The lines you picked, laid out on a card with the cover."
-            picked.isEmpty() -> "Tap the lines to put on the card"
-            else -> com.opentune.i18n.Tr.f("{0} of {1} lines picked", picked.size, LyricCard.MAX_LINES)
+            picked.isEmpty() -> "Tap as many lines as you want"
+            slides.size > 1 && !isVideo -> "${picked.size} lines picked · ${slides.size} slides"
+            else -> "${picked.size} lines picked"
         },
         startExpanded = !pickable,
         actions = {
@@ -357,15 +413,30 @@ fun LyricCardSheet(
                         makeVideo { file ->
                             scope.launch {
                                 val saved = runCatching { VideoFiles.save(context, file) }.isSuccess
-                                if (saved) com.opentune.data.Pills.done("Saved to Movies/NepTune", context) else com.opentune.data.Pills.error("Couldn't save the video", context)
+                                if (saved) com.opentune.data.Pills.done("Saved to Movies/Arhym", context) else com.opentune.data.Pills.error("Couldn't save the video", context)
                             }
                         }
                         return@SheetButton
                     }
-                    val card = preview ?: return@SheetButton
+                    val allSlides = slides
+                    if (allSlides.isEmpty()) return@SheetButton
                     scope.launch {
-                        val saved = runCatching { ShareCard.saveImage(context, card, fileName) }.isSuccess
-                        if (saved) com.opentune.data.Pills.done("Saved to Pictures/NepTune", context) else com.opentune.data.Pills.error("Couldn't save the card", context)
+                        val savedCount = withContext(Dispatchers.Default) {
+                            val stem = fileName.removeSuffix(".png")
+                            allSlides.mapIndexed { idx, slideLines ->
+                                val bmp = LyricCard.draw(cover, slideLines, song.title, song.artist, story, cardTheme)
+                                val name = if (allSlides.size == 1) fileName else "$stem-${idx + 1}.png"
+                                runCatching { ShareCard.saveImage(context, bmp, name) }.isSuccess
+                            }.count { it }
+                        }
+                        if (savedCount == allSlides.size) {
+                            com.opentune.data.Pills.done(
+                                if (savedCount > 1) "Saved $savedCount cards to Pictures/Arhym" else "Saved to Pictures/Arhym",
+                                context,
+                            )
+                        } else {
+                            com.opentune.data.Pills.error("Couldn't save all cards", context)
+                        }
                     }
                 },
             )
@@ -381,9 +452,14 @@ fun LyricCardSheet(
                         makeVideo { file -> VideoFiles.share(context, file, song.title) }
                         return@SheetButton
                     }
-                    val card = preview ?: return@SheetButton
-                    // The picture alone: apps that take text as well would paste the lines under it.
-                    scope.launch { ShareCard.sendImage(context, card, fileName, text = null, label = song.title) }
+                    val allSlides = slides
+                    if (allSlides.isEmpty()) return@SheetButton
+                    scope.launch {
+                        val bitmaps = withContext(Dispatchers.Default) {
+                            allSlides.map { slideLines -> LyricCard.draw(cover, slideLines, song.title, song.artist, story, cardTheme) }
+                        }
+                        ShareCard.sendImages(context, bitmaps, fileName, label = song.title)
+                    }
                 },
             )
         },
@@ -426,19 +502,70 @@ fun LyricCardSheet(
                     }
                 }
             }
+            if (!isVideo && slides.size > 1) {
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    androidx.compose.material3.IconButton(
+                        onClick = { if (slideIndex > 0) slideIndex-- },
+                        enabled = slideIndex > 0,
+                    ) {
+                        Icon(ImageVector.vectorResource(AppIcons.KeyboardArrowLeft), "Previous slide")
+                    }
+                    Text(
+                        "Slide ${slideIndex + 1} / ${slides.size}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    androidx.compose.material3.IconButton(
+                        onClick = { if (slideIndex < slides.lastIndex) slideIndex++ },
+                        enabled = slideIndex < slides.lastIndex,
+                    ) {
+                        Icon(ImageVector.vectorResource(AppIcons.KeyboardArrowRight), "Next slide")
+                    }
+                }
+            }
             if (isVideo) {
+                if (making != null) {
+                    SheetButton(
+                        "Cancel export",
+                        icon = ImageVector.vectorResource(AppIcons.Close),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
+                        onClick = {
+                            haptics.tick()
+                            makingJob?.cancel()
+                            makingJob = null
+                            making = null
+                        },
+                    )
+                }
                 SheetButton(
                     if (videoCard) "Make it a story" else "Make it a card",
                     icon = if (videoCard) ImageVector.vectorResource(AppIcons.Smartphone) else ImageVector.vectorResource(AppIcons.Article),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
                     onClick = { haptics.tick(); videoCard = !videoCard },
                 )
-                com.opentune.ui.components.ToggleRow("Show the NepTune logo", showLogo, { haptics.tick(); showLogo = it })
+                com.opentune.ui.components.ToggleRow(
+                    "720p fast export",
+                    fast720p,
+                    { v -> haptics.tick(); com.opentune.data.settings.AppSettings.updateUi { it.copy(videoFast720p = v) } },
+                    summary = "2× faster encoding for long or full-song lyric videos",
+                )
+                com.opentune.ui.components.ToggleRow("Show the Arhym logo", showLogo, { haptics.tick(); showLogo = it })
                 com.opentune.ui.components.ToggleRow(
                     "Include the song", withSong, { haptics.tick(); withSong = it },
                     summary = "The part of the song the lines are sung in, under the video",
                 )
             } else {
+                com.opentune.ui.components.PillSegmented(
+                    com.opentune.data.settings.LyricCardTheme.entries,
+                    cardTheme,
+                    { it.label },
+                    { t -> haptics.tick(); com.opentune.data.settings.AppSettings.updateUi { it.copy(lyricCardTheme = t) } },
+                    Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                )
                 SheetButton(
                     if (story) "Make it a card" else "Make it a story",
                     icon = if (story) ImageVector.vectorResource(AppIcons.Article) else ImageVector.vectorResource(AppIcons.Smartphone),
@@ -462,7 +589,6 @@ fun LyricCardSheet(
             LazyColumn(Modifier.weight(1f, fill = false).padding(top = 4.dp), state = list) {
                 itemsIndexed(lines) { i, line ->
                     val on = i in picked
-                    val full = !on && picked.size >= LyricCard.MAX_LINES
                     val bg by animateColorAsState(if (on) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else androidx.compose.ui.graphics.Color.Transparent, label = "pick")
                     Row(
                         Modifier
@@ -470,7 +596,7 @@ fun LyricCardSheet(
                             .padding(vertical = 2.dp)
                             .clip(AppShapes.medium)
                             .background(bg)
-                            .clickable(enabled = !full) {
+                            .clickable {
                                 haptics.tick()
                                 if (on) picked.remove(i) else picked.add(i)
                             }
@@ -481,18 +607,14 @@ fun LyricCardSheet(
                             if (on) ImageVector.vectorResource(AppIcons.CheckCircle) else ImageVector.vectorResource(AppIcons.RadioButtonUnchecked),
                             if (on) "Picked" else "Not picked",
                             Modifier.size(22.dp),
-                            tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (full) 0.35f else 0.8f),
+                            tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                         )
                         Spacer(Modifier.width(12.dp))
                         Text(
                             line,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
-                            color = when {
-                                on -> MaterialTheme.colorScheme.onSurface
-                                full -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant
-                            },
+                            color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }

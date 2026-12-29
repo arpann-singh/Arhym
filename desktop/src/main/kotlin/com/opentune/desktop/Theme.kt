@@ -89,34 +89,34 @@ private fun lean(base: Long, seed: Color, amount: Float): Color = androidx.compo
  * colour is the accent itself, lifted or deepened until it reads as text on the page.
  */
 internal fun studioScheme(dark: Boolean, seed: Color = Color(0xFFE53935)): ColorScheme = if (dark) {
-    val page = lean(0xFF1C1C1E, seed, 0.012f)
+    val page = lean(0xFF0A0B0E, seed, 0.015f)
     val key = readableKey(seed, dark = true)
     val ink = Color(0xFFF5F5F7)
     darkColorScheme(
         primary = key,
         onPrimary = inkOn(key),
-        primaryContainer = key.copy(alpha = 0.18f),
+        primaryContainer = key.copy(alpha = 0.20f),
         onPrimaryContainer = ink,
         secondary = Color(0xFFC7C7CC),
-        onSecondary = Color(0xFF1C1C1E),
-        secondaryContainer = lean(0xFF2C2C2E, seed, 0.015f),
+        onSecondary = Color(0xFF101215),
+        secondaryContainer = lean(0xFF1E2026, seed, 0.022f),
         onSecondaryContainer = ink,
         tertiary = Color(0xFFC7C7CC),
-        tertiaryContainer = lean(0xFF2C2C2E, seed, 0.015f),
+        tertiaryContainer = lean(0xFF1E2026, seed, 0.022f),
         onTertiaryContainer = ink,
         background = page,
         onBackground = ink,
         surface = page,
         onSurface = ink,
-        surfaceVariant = lean(0xFF2C2C2E, seed, 0.015f),
+        surfaceVariant = lean(0xFF1E2026, seed, 0.022f),
         onSurfaceVariant = Color(0xFFA1A1A6),
-        surfaceContainerLowest = lean(0xFF0F0F10, seed, 0.01f),
-        surfaceContainerLow = lean(0xFF161618, seed, 0.012f),
-        surfaceContainer = lean(0xFF232325, seed, 0.012f),
-        surfaceContainerHigh = lean(0xFF2C2C2E, seed, 0.015f),
-        surfaceContainerHighest = lean(0xFF3A3A3C, seed, 0.015f),
-        outline = Color(0xFF545458),
-        outlineVariant = Color(0xFF38383A),
+        surfaceContainerLowest = lean(0xFF07080A, seed, 0.012f),
+        surfaceContainerLow = lean(0xFF101215, seed, 0.016f),
+        surfaceContainer = lean(0xFF16181C, seed, 0.018f),
+        surfaceContainerHigh = lean(0xFF1E2026, seed, 0.022f),
+        surfaceContainerHighest = lean(0xFF282B33, seed, 0.025f),
+        outline = Color(0xFF474A54),
+        outlineVariant = Color(0xFF2A2D35),
         error = Studio.Destructive,
         surfaceTint = key,
     )
@@ -180,8 +180,8 @@ private fun rememberType(settings: com.opentune.data.settings.ThemeSettings): Ty
     val family = when (settings.font) {
         AppFont.SERIF -> FontFamily.Serif
         AppFont.MONO -> FontFamily.Monospace
-        // NepTune's own typeface, the default here (the default choice, SYSTEM, and OUTFIT alike):
-        // the system's sans (DejaVu on Linux, Segoe on Windows) looked unlike the rest of NepTune.
+        // Arhym's own typeface, the default here (the default choice, SYSTEM, and OUTFIT alike):
+        // the system's sans (DejaVu on Linux, Segoe on Windows) looked unlike the rest of Arhym.
         else -> Outfit
     }
     // The weight floor a little lighter than the phone's for Medium: Outfit at 500 reads heavy at a desktop's sizes.

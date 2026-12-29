@@ -352,7 +352,14 @@ private fun PlaybackSection() {
     val sound by AppSettings.sound.collectAsState()
     val sleep by Player.sleep.collectAsState()
     val bitPerfect by AudioDevices.bitPerfect.collectAsState()
-    Section("Playback") {
+    val localFolders by LocalLibraryDesktop.folders.collectAsState()
+    val localSongs by LocalLibraryDesktop.songs.collectAsState()
+    val localScanning by LocalLibraryDesktop.scanning.collectAsState()
+    Sections("Playback") {
+        RowsCard {
+        ToggleRow("Offline mode", "Play local files only without making streaming network requests", playback.offlineMode, { on ->
+            AppSettings.updatePlayback { it.copy(offlineMode = on) }
+        })
         ToggleRow("Autoplay", "When the queue ends, keep going with similar songs", playback.autoplay, AppSettings::setAutoplay)
         OutputDeviceRow()
         MenuRow(
@@ -360,6 +367,25 @@ private fun PlaybackSection() {
             choices = listOf(0, 2, 4, 6, 8, 10, 12), selected = playback.crossfadeSeconds.coerceIn(0, 12),
             label = { if (it == 0) "Off" else "$it s" },
         ) { s -> AppSettings.updatePlayback { it.copy(crossfadeSeconds = s) } }
+        MenuRow(
+            "Crossfade curve", detail = "Transition envelope shape between tracks",
+            choices = com.opentune.data.settings.CrossfadeCurve.entries, selected = playback.crossfadeCurve,
+            label = {
+                when (it) {
+                    com.opentune.data.settings.CrossfadeCurve.LINEAR -> "Linear"
+                    com.opentune.data.settings.CrossfadeCurve.LOGARITHMIC -> "Logarithmic"
+                    com.opentune.data.settings.CrossfadeCurve.S_CURVE -> "S-Curve"
+                }
+            },
+        ) { c -> AppSettings.updatePlayback { it.copy(crossfadeCurve = c) } }
+        ToggleRow(
+            "Karaoke vocal reduce", "Attenuate center-panned vocals during playback",
+            playback.karaokeVocalReduce, { on -> AppSettings.updatePlayback { it.copy(karaokeVocalReduce = on) } },
+        )
+        ToggleRow(
+            "Skip song intros", "Jump past non-music intros on supported tracks",
+            playback.introSkip, { on -> AppSettings.updatePlayback { it.copy(introSkip = on) } },
+        )
         ToggleRow(
             "Even out loudness", "Brings YouTube songs to one level, using YouTube's own measure of each",
             playback.loudnessNormalization, { on -> AppSettings.updatePlayback { it.copy(loudnessNormalization = on) } },
@@ -381,6 +407,24 @@ private fun PlaybackSection() {
             reset = if (sound.speed != 1f) ({ AppSettings.updateSound { it.copy(speed = 1f) } }) else null,
         ) { v -> AppSettings.updateSound { it.copy(speed = (v * 20).toInt() / 20f) } }
         SleepRow(sleep)
+        }
+        CardHeading("Local Music Folders")
+        RowsCard {
+            SettingRow(
+                "Local library",
+                detail = if (localScanning) "Scanning folders…" else "${localSongs.size} audio file(s) found · Drag & drop files or folders anywhere to play/import",
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    RowAction("Add folder", { LocalLibraryDesktop.pickAndAddFolder() })
+                    RowAction(if (localScanning) "Scanning…" else "Rescan", { LocalLibraryDesktop.rescan() }, enabled = !localScanning)
+                }
+            }
+            localFolders.forEach { folder ->
+                SettingRow(folder, detail = "Local music folder") {
+                    RowAction("Remove", { LocalLibraryDesktop.removeFolder(folder) })
+                }
+            }
+        }
     }
 }
 
@@ -574,7 +618,7 @@ private fun AppearanceSection() {
             ToggleRow("Pure black", "A black background in the dark theme, rather than a dark grey", theme.pureBlack, { on -> AppSettings.updateTheme { it.copy(pureBlack = on) } })
             ToggleRow("Colour from the song", "A soft wash of the playing cover's colour behind the pages", theme.colorFromArtwork, { on -> AppSettings.updateTheme { it.copy(colorFromArtwork = on) } })
             AccentRow(theme.seedColor)
-            // The first choice is Outfit here, NepTune's own typeface, rather than the system's own sans.
+            // The first choice is Outfit here, Arhym's own typeface, rather than the system's own sans.
             // The phone's separate Outfit choice is the same face, so it shows as this one.
             SegmentedRow(
                 "Font", choices = listOf(AppFont.SYSTEM, AppFont.SERIF, AppFont.MONO),
@@ -614,10 +658,65 @@ private fun AppearanceSection() {
             RowsCard {
                 if (TrayPrefs.supported) {
                     val tray by TrayPrefs.keepPlaying.collectAsState()
-                    ToggleRow("Keep playing in the tray", "Closing the window leaves the music playing; the tray icon brings it back or quits", tray, TrayPrefs::setKeepPlaying)
+                    ToggleRow("Play in background", "Closing the window keeps Arhym playing in the system tray; use Quit to exit", tray, TrayPrefs::setKeepPlaying)
                 }
-                ToggleRow("Minimise when the mini player opens", "The mini player stands in for the window; its Back to NepTune button brings the window back", MiniWindow.minimiseApp.collectAsState().value, MiniWindow::setMinimiseApp)
+                ToggleRow("Minimise when the mini player opens", "The mini player stands in for the window; its Back to Arhym button brings the window back", MiniWindow.minimiseApp.collectAsState().value, MiniWindow::setMinimiseApp)
+                val fsBinding by Shortcuts.fullscreenBinding.collectAsState()
+                var capturingFullscreenKey by remember { mutableStateOf(false) }
+                if (capturingFullscreenKey) {
+                    FullscreenShortcutCaptureDialog(
+                        current = fsBinding,
+                        onSave = {
+                            Shortcuts.setFullscreenBinding(it)
+                            capturingFullscreenKey = false
+                        },
+                        onReset = {
+                            Shortcuts.setFullscreenBinding(Shortcuts.DEFAULT_FULLSCREEN)
+                            capturingFullscreenKey = false
+                        },
+                        onDismiss = { capturingFullscreenKey = false },
+                    )
+                }
+                SettingRow(
+                    "Full screen shortcut",
+                    detail = "Universal shortcut to toggle full screen anywhere · Current: ${fsBinding.format()}",
+                    onClick = { capturingFullscreenKey = true },
+                ) {
+                    RowAction("Edit (${fsBinding.format()})", { capturingFullscreenKey = true })
+                }
+                SettingRow(
+                    "Keyboard shortcuts",
+                    detail = "Space, arrows, media keys, and navigation shortcuts (?)",
+                    onClick = { Shortcuts.ask(Shortcuts.Command.HELP) },
+                ) {
+                    RowAction("View", { Shortcuts.ask(Shortcuts.Command.HELP) })
+                }
                 if (WindowsFrame.isWindows) WindowRows()
+            }
+        }
+        val homeCfg by HomePrefs.config.collectAsState()
+        CardHeading("Customize Home")
+        RowsCard {
+            homeCfg.order.forEachIndexed { idx, sec ->
+                val isPinned = sec in homeCfg.pinned
+                val isHidden = sec in homeCfg.hidden
+                SettingRow(
+                    sec.label,
+                    detail = buildString {
+                        append(if (isHidden) "Hidden" else "Visible")
+                        if (isPinned) append(" · Pinned first")
+                    },
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        SmallIconButton(Glyph.ChevronUp, "Move ${sec.label} up", enabled = idx > 0) { HomePrefs.move(sec, -1) }
+                        SmallIconButton(Glyph.ChevronDown, "Move ${sec.label} down", enabled = idx < homeCfg.order.lastIndex) { HomePrefs.move(sec, 1) }
+                        RowAction(if (isPinned) "Unpin" else "Pin", { HomePrefs.togglePin(sec) })
+                        RowAction(if (isHidden) "Show" else "Hide", { HomePrefs.toggleHidden(sec) })
+                    }
+                }
+            }
+            SettingRow("Reset Home layout", detail = "Restore default section order and visibility", onClick = { HomePrefs.reset() }) {
+                RowAction("Reset", { HomePrefs.reset() })
             }
         }
     }
@@ -662,9 +761,9 @@ private fun AccentRow(chosen: Int) {
 private fun WindowRows() {
     val own by WindowsFrame.ownFrame.collectAsState()
     ToggleRow(
-        "NepTune's own title bar",
+        "Arhym's own title bar",
         "Close, minimise and zoom at the head of the sidebar, and the window is moved by the empty parts of the bars." +
-            if (own != WindowsFrame.drawn) " Takes effect when NepTune next opens." else "",
+            if (own != WindowsFrame.drawn) " Takes effect when Arhym next opens." else "",
         own,
         { WindowsFrame.setOwnFrame(it) },
     )
@@ -673,7 +772,7 @@ private fun WindowRows() {
         val inUse = WindowsFrame.rendererOf(WindowsFrame.drawingWith)
         SegmentedRow(
             "Renderer",
-            detail = "How the window is drawn${inUse?.let { " (now ${it.label})" } ?: ""}. Automatic is OpenGL, or Direct3D with Mica or Acrylic on. If NepTune closes on its own as it opens, the next start moves to another by itself. Takes effect when NepTune next opens.",
+            detail = "How the window is drawn${inUse?.let { " (now ${it.label})" } ?: ""}. Automatic is OpenGL, or Direct3D with Mica or Acrylic on. If Arhym closes on its own as it opens, the next start moves to another by itself. Takes effect when Arhym next opens.",
             choices = WindowsFrame.Renderer.entries, selected = renderer, label = { it.label },
         ) { WindowsFrame.setRenderer(it) }
     }
@@ -686,7 +785,7 @@ private fun WindowRows() {
         SegmentedRow(
             "Window material",
             detail = "Mica or Acrylic shows the desktop's colour through the window. Off is the plain window, the steadiest on every computer." +
-                if (restart) " Takes effect when NepTune next opens." else "",
+                if (restart) " Takes effect when Arhym next opens." else "",
             choices = WindowsFrame.Material.entries, selected = material, label = { it.label },
         ) { WindowsFrame.setMaterial(it, dark) }
     }
@@ -730,49 +829,11 @@ private fun SignatureServiceRow(current: String) {
  */
 @Composable
 private fun ConnectedRows() {
-    val discord by DiscordPresence.enabled.collectAsState()
-    val discordStatus by DiscordPresence.status.collectAsState()
     val lastFm by LastFmDesktop.state.collectAsState()
     val waiting by LastFmDesktop.waiting.collectAsState()
     var problem by remember { mutableStateOf<String?>(null) }
     var key by remember { mutableStateOf(lastFm.ownKey) }
     var secret by remember { mutableStateOf(lastFm.ownSecret) }
-
-    // Discord: the row is its switch, as "Show on Discord" was; its state at the right. Turned on,
-    // it reads Off only until the presence loop first looks for the app, so that reads as not connected.
-    IntegrationRow(
-        "Discord",
-        if (!discord) "Off" else when (discordStatus) {
-            DiscordPresence.Status.Connected -> "Connected"
-            DiscordPresence.Status.NotRunning -> "Waiting for Discord"
-            DiscordPresence.Status.NoApp -> "Needs an application"
-            DiscordPresence.Status.Off -> "Not connected"
-        },
-        tile = { DiscordTile() },
-        detail = when (discordStatus) {
-            DiscordPresence.Status.Connected -> "The song you play shows on your Discord profile while the Discord app is open."
-            DiscordPresence.Status.NotRunning -> "Waiting for the Discord app. Open it on this computer and the song shows on your profile."
-            DiscordPresence.Status.NoApp -> "Needs a Discord application named NepTune, which the card is titled with. Paste its id below."
-            DiscordPresence.Status.Off -> "Show the song you play on your Discord profile, through the Discord app on this computer."
-        },
-        modifier = Modifier.toggleable(discord, role = Role.Switch, onValueChange = DiscordPresence::setEnabled)
-            .semantics { contentDescription = "Show on Discord" },
-    ) {
-        if (discordStatus == DiscordPresence.Status.Connected) LiveDot()
-        WebSwitch(discord)
-    }
-    if (discord && !DiscordPresence.buildHasApp) {
-        val saved by DiscordPresence.ownAppId.collectAsState()
-        var appId by remember(saved) { mutableStateOf(saved) }
-        val valid = appId.isBlank() || appId.trim().matches(Regex("[0-9]{17,20}"))
-        FieldRow(
-            "Application ID", appId, { appId = it; if (it.isBlank() || it.trim().matches(Regex("[0-9]{17,20}"))) DiscordPresence.setOwnAppId(it) },
-            placeholder = "17 to 20 digits", inset = ICON_INSET,
-            detail = "This build has no Discord application of its own. Create one named NepTune at discord.com/developers/applications and paste its Application ID.",
-            problem = if (valid) null else "An application id is 17 to 20 digits.",
-        )
-    }
-    if (discord) DiscordCardRows()
 
     // Last.fm: its state, and Connect, Cancel or Disconnect beside it.
     val session = lastFm.session
@@ -821,6 +882,7 @@ private fun ConnectedRows() {
 @Composable
 private fun ConnectRows() {
     val enabled by DesktopConnect.enabled.collectAsState()
+    val accountSync by DesktopConnect.accountSync.collectAsState()
     val group by DesktopConnect.group.collectAsState()
     val view by DesktopConnect.view.collectAsState()
     val lastNotice by DesktopConnect.lastNotice.collectAsState()
@@ -849,6 +911,11 @@ private fun ConnectRows() {
         }
     }
 
+    SettingRow(
+        "Sync through my YouTube account",
+        detail = "Devices signed in to the same account connect automatically.",
+        modifier = Modifier.hairline(ICON_INSET).padding(start = ICON_INSET - TEXT_INSET),
+    ) { Switch(accountSync, DesktopConnect::setAccountSync) }
     if (group == null) {
         FieldRow("Pair link or secret", linkInput, { linkInput = it; linkError = null }, secret = true, inset = ICON_INSET)
         Row(
@@ -891,8 +958,13 @@ private fun ConnectRows() {
                 detail = device.state?.track?.let { "${it.title} · ${it.artist}" } ?: device.form,
                 modifier = Modifier.hairline(ICON_INSET).padding(start = ICON_INSET - TEXT_INSET),
             ) {
-                if (Player.current != null) {
-                    androidx.compose.material3.TextButton(onClick = { DesktopConnect.transferTo(device.id) }) { Text("Send playback") }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (view?.activeId == device.id) {
+                        androidx.compose.material3.TextButton(onClick = { DesktopConnect.pullToHere() }) { Text("Play here") }
+                    }
+                    if (Player.current != null) {
+                        androidx.compose.material3.TextButton(onClick = { DesktopConnect.transferTo(device.id) }) { Text("Send playback") }
+                    }
                 }
             }
         }
@@ -903,46 +975,13 @@ private fun ConnectRows() {
 /** Where else OpenTune is, as the web player's About lists it: rows that leave for the code, the community, the phone and TV apps, the web player. */
 @Composable
 private fun AboutSection() {
-    val links = androidx.compose.ui.platform.LocalUriHandler.current
-    // Read so a configuration pushed from the dashboard redraws these links.
-    com.opentune.data.config.RemoteConfig.state.collectAsState().value
-    val config = com.opentune.data.config.RemoteConfig.current
-    Section("About", footer = "NepTune is free and open source. Report bugs, suggest features and share the add-ons you build.") {
+    Section("About", footer = "Arhym — Your Sound, Your Rhythm.") {
         SettingRow(
-            "NepTune ${BuildConfig.VERSION_NAME} for computers",
-            detail = "Settings and playlists are kept in ${appContext.getFilesDir().parentFile.absolutePath}.",
+            "Arhym ${BuildConfig.VERSION_NAME} for Windows",
+            detail = "Your Sound, Your Rhythm · Settings and playlists are kept in ${appContext.getFilesDir().parentFile.absolutePath}.",
             leading = { androidx.compose.foundation.Image(rememberLogo(Logo.APP), null, Modifier.size(28.dp).clip(RoundedCornerShape(9.dp))) },
         )
         SavedSignInsRow()
-        UpdateAndUsageRows()
-        listOf(
-            Triple("Source code", "GitHub", config.github) to (Glyph.Code to Color(0xFF24292F)),
-            Triple("Community", "Discord", config.discord) to (null to Brand.Discord),
-            Triple("NepTune for Android", "Download", "${config.github.trimEnd('/')}/releases/latest") to (Glyph.Phone to Color(0xFF2FA84F)),
-            Triple("NepTune on TV", null, config.tv) to (Glyph.Tv to Color(0xFF3478F6)),
-            Triple("Web player", null, config.web) to (Glyph.Globe to Color(0xFF8E5BD8)),
-            Triple("Build an add-on", null, "https://justshivv.github.io/Opentune/addons/") to (Glyph.Wrench to Color(0xFFE5483A)),
-        ).plus(
-            // The website, social accounts, donation page and privacy policy, each only when the dashboard sets it.
-            listOfNotNull(config.website?.let { Triple("Website", null, it) to (Glyph.Globe to Color(0xFF2F7D6D)) }) +
-                config.socials.map { (key, url) -> Triple(SOCIAL_NAMES[key] ?: key, null, url) to (Glyph.ArrowUpRight to Color(0xFF55575E)) } +
-                listOfNotNull(
-                    config.donate?.let { Triple("Donate", null, it) to (Glyph.HeartFilled to Color(0xFFE0457B)) },
-                    config.privacy?.let { Triple("Privacy policy", null, it) to (Glyph.Lock to Color(0xFF55575E)) },
-                ),
-        ).forEach { (link, look) ->
-            val (title, value, url) = link
-            val (icon, colour) = look
-            SettingRow(
-                title,
-                leading = { if (icon != null) IconTile(icon, colour) else DiscordTile() },
-                onClick = { runCatching { links.openUri(url) } },
-                role = Role.Button,
-            ) {
-                value?.let { Text(it, style = rowDetailStyle().copy(fontSize = 14.sp), color = inkSecondary()) }
-                Icon(Glyph.ArrowUpRight, "Opens in your browser", Modifier.size(16.dp), tint = inkTertiary())
-            }
-        }
     }
 }
 
@@ -951,16 +990,16 @@ private fun AboutSection() {
 private fun DiscordCardRows() {
     val card by DiscordPresence.card.collectAsState()
     val nested = Modifier.hairline(ICON_INSET).padding(start = ICON_INSET - TEXT_INSET)
-    ToggleRow("Lead with the song", "Member lists show the song's title rather than NepTune", card.leadWithSong, { on -> DiscordPresence.setCard { it.copy(leadWithSong = on) } }, nested)
+    ToggleRow("Lead with the song", "Member lists show the song's title rather than Arhym", card.leadWithSong, { on -> DiscordPresence.setCard { it.copy(leadWithSong = on) } }, nested)
     ToggleRow("Listen button", "A button under the card that opens the song on YouTube Music", card.listenButton, { on -> DiscordPresence.setCard { it.copy(listenButton = on) } }, nested)
     if (card.listenButton) FieldRow(
         "Listen button text", card.listenLabel, { v -> DiscordPresence.setCard { it.copy(listenLabel = v.take(32)) } },
         placeholder = "Listen on YouTube Music", inset = ICON_INSET,
     )
-    ToggleRow("NepTune button", "A button under the card that opens NepTune's page", card.openTuneButton, { on -> DiscordPresence.setCard { it.copy(openTuneButton = on) } }, nested)
+    ToggleRow("Arhym button", "A button under the card that opens Arhym's page", card.openTuneButton, { on -> DiscordPresence.setCard { it.copy(openTuneButton = on) } }, nested)
     if (card.openTuneButton) FieldRow(
-        "NepTune button text", card.openTuneLabel, { v -> DiscordPresence.setCard { it.copy(openTuneLabel = v.take(32)) } },
-        placeholder = "Visit NepTune", inset = ICON_INSET,
+        "Arhym button text", card.openTuneLabel, { v -> DiscordPresence.setCard { it.copy(openTuneLabel = v.take(32)) } },
+        placeholder = "Visit Arhym", inset = ICON_INSET,
     )
 }
 

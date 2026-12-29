@@ -30,6 +30,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -361,9 +362,50 @@ fun SongListItem(
         onRemove = onSwipeRemove.takeIf { !selecting },
         peek = tipShowing(swipeTip),
     ) { swipeActions ->
+        val graphitePlaying = isPlaying && com.opentune.ui.theme.LocalGraphiteTheme.current
+        val velvetPlaying = isPlaying && com.opentune.ui.theme.LocalVelvetTheme.current
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(
+                    when {
+                        velvetPlaying -> {
+                            Modifier
+                                .padding(horizontal = 10.dp, vertical = 2.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                                        listOf(Color(0xFF610B10), Color(0xFF450609)),
+                                    ),
+                                )
+                                .border(
+                                    width = 1.dp,
+                                    brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                                        listOf(Color(0x22FFD580), Color.Black.copy(alpha = 0.45f)),
+                                    ),
+                                    shape = RoundedCornerShape(14.dp),
+                                )
+                        }
+                        graphitePlaying -> {
+                            Modifier
+                                .padding(horizontal = 10.dp, vertical = 2.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                                        listOf(Color(0xFF313238), Color(0xFF24252A)),
+                                    ),
+                                )
+                                .border(
+                                    width = 1.dp,
+                                    brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                                        listOf(Color(0x18FFFFFF), Color.Black.copy(alpha = 0.35f)),
+                                    ),
+                                    shape = RoundedCornerShape(14.dp),
+                                )
+                        }
+                        else -> Modifier
+                    }
+                )
                 .then(swipeActions)
                 .menuAnchor(anchor, view)
                 .menuClickable(onClick = {
@@ -638,21 +680,47 @@ fun SectionHeader(
         }
         return
     }
-    Row(
-        modifier = modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    val accentSections = com.opentune.data.settings.AppSettings.ui.collectAsState().value.homeAccentDividers
+    val accent = MaterialTheme.colorScheme.primary
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 20.dp, top = if (accentSections) 20.dp else 18.dp, bottom = 10.dp),
     ) {
-        Column(Modifier.weight(1f)) {
-            if (!subtitle.isNullOrBlank()) {
-                Text(
-                    com.opentune.ui.theme.tr(subtitle).uppercase(),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+        if (rule && accentSections) {
+            androidx.compose.material3.HorizontalDivider(
+                Modifier.padding(bottom = 14.dp),
+                color = accent.copy(alpha = 0.16f),
+            )
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (accentSections) {
+                Box(
+                    Modifier
+                        .padding(end = 10.dp)
+                        .width(4.dp)
+                        .height(22.dp)
+                        .clip(CircleShape)
+                        .background(accent),
                 )
             }
-            Text(com.opentune.ui.theme.tr(title), style = titleStyle ?: MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.weight(1f)) {
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        com.opentune.ui.theme.tr(subtitle).uppercase(),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (accentSections) accent.copy(alpha = 0.88f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text(
+                    com.opentune.ui.theme.tr(title),
+                    style = titleStyle ?: MaterialTheme.typography.titleLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            action?.invoke()
         }
-        action?.invoke()
     }
 }
 

@@ -109,4 +109,30 @@ internal object LyricsDisk {
     private val UNSAFE = Regex("[^A-Za-z0-9_-]")
     private const val KEYS_PER_SONG = 4
     private const val MAX_CHECKED = 2_000
+
+    /** Searches cached lyrics files for [query] and returns (videoId, matchingLine) pairs (Roadmap C5). */
+    fun searchSnippets(query: String, limit: Int = 8): List<Pair<String, String>> {
+        val d = dir ?: return emptyList()
+        val needle = query.trim().lowercase()
+        if (needle.length < 3) return emptyList()
+        val files = d.listFiles { f -> f.isFile && f.extension == "json" } ?: return emptyList()
+        val out = ArrayList<Pair<String, String>>(limit)
+        for (f in files.sortedByDescending { it.lastModified() }) {
+            if (out.size >= limit) break
+            val text = runCatching { f.readText() }.getOrNull() ?: continue
+            if (!text.contains(needle, ignoreCase = true)) continue
+            val map = runCatching { json.decodeFromString(serializer, text) }.getOrNull() ?: continue
+            val line = map.values.asSequence()
+                .flatMap { lyr ->
+                    when (lyr) {
+                        is Lyrics.Synced -> lyr.lines.asSequence().map { it.text.trim() }
+                        is Lyrics.Plain -> lyr.text.lineSequence().map { it.trim() }
+                    }
+                }
+                .firstOrNull { it.contains(needle, ignoreCase = true) }
+                ?: continue
+            out += f.nameWithoutExtension to line
+        }
+        return out
+    }
 }

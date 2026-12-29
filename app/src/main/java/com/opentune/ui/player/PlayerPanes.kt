@@ -410,6 +410,39 @@ private fun QueueMenu(songs: List<Song>, canClear: Boolean, onClear: () -> Unit)
                 leadingIcon = { Icon(ImageVector.vectorResource(AppIcons.PlaylistAdd), null) },
                 onClick = { open = false; saving = songs },
             )
+            if (songs.size > 1 && remote == null) {
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(com.opentune.ui.theme.tr("Remove duplicates")) },
+                    leadingIcon = { Icon(ImageVector.vectorResource(AppIcons.DeleteSweep), null) },
+                    onClick = {
+                        open = false
+                        val seen = HashSet<String>(songs.size)
+                        var removed = 0
+                        for (i in songs.indices.reversed()) {
+                            if (i > 0 && !seen.add(songs[i].videoId)) {
+                                removed++
+                            }
+                        }
+                        if (removed == 0) {
+                            com.opentune.data.Pills.done("No duplicate tracks in queue")
+                        } else {
+                            val (deduped, _) = com.opentune.playback.QueueTools.deduplicate(songs, 0)
+                            com.opentune.data.Pills.done("Removed $removed duplicate track(s)")
+                            com.opentune.playback.PlaybackRequests.replaceUpNext(deduped.drop(1))
+                        }
+                    },
+                )
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(com.opentune.ui.theme.tr("Mood Arc reorder")) },
+                    leadingIcon = { Icon(ImageVector.vectorResource(AppIcons.AutoAwesome), null) },
+                    onClick = {
+                        open = false
+                        val arc = com.opentune.playback.QueueTools.moodArcOrder(songs, 0)
+                        com.opentune.playback.PlaybackRequests.replaceUpNext(arc.drop(1))
+                        com.opentune.data.Pills.done("Queue arranged by Mood Arc")
+                    },
+                )
+            }
             if (clearable) androidx.compose.material3.DropdownMenuItem(
                 text = { Text(com.opentune.ui.theme.tr("Clear Up next")) },
                 leadingIcon = { Icon(ImageVector.vectorResource(AppIcons.DeleteSweep), null) },

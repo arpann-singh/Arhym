@@ -172,9 +172,9 @@ fun performanceApplied(ui: InterfaceSettings, pb: PlaybackSettings, profile: Per
 /** How music reaches the DAC unchanged. */
 @Serializable
 enum class BitPerfectOutput(val label: String, val summary: String) {
-    OFF("Off", "Audio goes through Android's mixer and NepTune's effects"),
+    OFF("Off", "Audio goes through Android's mixer and Arhym's effects"),
     USB_ANDROID("USB DAC", "Android 14 opens the DAC at each track's own rate and bit depth, without mixing or resampling"),
-    USB_DIRECT("USB DAC (direct driver)", "NepTune drives the DAC itself, on any Android version, at each track's own rate. Asks for USB permission"),
+    USB_DIRECT("USB DAC (direct driver)", "Arhym drives the DAC itself, on any Android version, at each track's own rate. Asks for USB permission"),
     BUILT_IN("Built-in DAC (exclusive)", "For phones and players with their own DAC: the headphone or line output opened exclusively at each track's rate. Not every device allows it"),
     HEADPHONE_JACK("Headphone jack", "The phone's own 3.5 mm jack at each track's rate and bit depth: Android 14's bit-perfect path where the phone offers it for the jack, otherwise the jack opened exclusively. Not every phone allows it"),
 }
@@ -206,6 +206,8 @@ enum class PlayerStyle(val label: String, val summary: String) {
     CASSETTE("Cassette", "A tape whose reels turn and wind on as the song plays"),
     HALO("Halo", "A round cover inside a ring of moving bars"),
     POLAROID("Polaroid", "The cover as an instant photo, swaying gently"),
+    CLICK_WHEEL("Click-Wheel Classic", "Matte charcoal frame, tactile seek bar and classic circular click-wheel"),
+    VELVET_ARC("Velvet Arc", "Deep crimson backdrop, warm gold accents, vertical control dock and half-moon arc vinyl"),
 }
 
 @Serializable
@@ -236,6 +238,12 @@ data class ThemeSettings(
     /** Private copied file ID, never an external storage path or URI. */
     val customFontId: String = "",
     val customFontName: String = "",
+    /** Matte charcoal neumorphic theme across the whole app + classic click-wheel player. */
+    val graphiteClassic: Boolean = false,
+    val graphiteSnapshot: GraphiteSwitches? = null,
+    /** Deep crimson & warm gold theme across the whole app + half-moon arc vinyl player. */
+    val velvetArc: Boolean = false,
+    val velvetSnapshot: VelvetSwitches? = null,
 
     )
 
@@ -432,6 +440,8 @@ enum class EqPreset(val label: String, val bands: List<Float>, val summary: Stri
 
 @Serializable
 data class PlaybackSettings(
+    /** Offline mode: play only local/downloaded tracks without making streaming network requests. */
+    val offlineMode: Boolean = false,
     /** The sleep timer fades the music out over its last minutes instead of stopping it dead. */
     val sleepWindDown: Boolean = true,
     val wifiQuality: AudioQuality = AudioQuality.MAX,
@@ -491,7 +501,7 @@ data class PlaybackSettings(
     val smartShuffle: Boolean = true,
     val stopOnTaskRemoved: Boolean = true,
     /**
-     * TV: pause when NepTune leaves the screen (Home pressed, another app opened), keeping the
+     * TV: pause when Arhym leaves the screen (Home pressed, another app opened), keeping the
      * queue where it is. Off by default, so music carries on in the background as before (#137).
      */
     val pauseWhenLeaving: Boolean = false,
@@ -499,6 +509,8 @@ data class PlaybackSettings(
     val swipeToQueue: Boolean = true,
     /** Buffer the next track and resolve its neighbours early, for instant skips. */
     val preloadUpcoming: Boolean = true,
+    /** Short startup external lookup budget so tracks begin playing immediately and upgrade in the background. */
+    val fastStreamStart: Boolean = true,
     /** Deepen preloading (20s buffer, 3 neighbours resolved) when on Wi-Fi or unmetered networks. */
     val preloadBoostOnWifi: Boolean = false,
     /**
@@ -528,7 +540,7 @@ data class PlaybackSettings(
     /** Music-video size on mobile data; see [wifiVideoQuality]. */
     val mobileVideoQuality: Int = 0,
     /** Community FLAC lookup runs after playback starts. Downloads remain YouTube audio. */
-    val losslessStreaming: Boolean = false,
+    val losslessStreaming: Boolean = true,
     /** No longer read: its default let FLAC stream on mobile data. See [losslessWifiOnly]. */
     val losslessUnmeteredOnly: Boolean = false,
     /**
@@ -594,7 +606,46 @@ data class PlaybackSettings(
     val sponsorBlock: Boolean = false,
     /** SponsorBlock categories to skip, by API name. */
     val sponsorBlockCategories: Set<String> = DEFAULT_SPONSORBLOCK_CATEGORIES,
+    /** E1: Crossfade curve shape. */
+    val crossfadeCurve: CrossfadeCurve = CrossfadeCurve.S_CURVE,
+    /** D1: Real-time vocal reduction (Karaoke mode). */
+    val karaokeVocalReduce: Boolean = false,
+    /** F6: Skip long intros using SponsorBlock / beat markers. */
+    val introSkip: Boolean = false,
+    /** C1: Auto-cache top favorites & Daily Mix on Wi-Fi for offline listening. */
+    val smartOfflineDownloads: Boolean = false,
+    /** C2: Per-output EQ/lossless profiles (Bluetooth, Wired, USB, Speaker). */
+    val perOutputProfiles: Boolean = true,
+    /** D6: Disk cache budget in MB (512..8192). */
+    val cacheBudgetMb: Int = 2048,
+    /** D2: Morning alarm playlist settings. */
+    val alarmEnabled: Boolean = false,
+    val alarmHour: Int = 7,
+    val alarmMinute: Int = 0,
+    val alarmPlaylistId: String = "",
 )
+
+@Serializable
+enum class CrossfadeCurve(val label: String) {
+    LINEAR("Linear"),
+    LOGARITHMIC("Logarithmic"),
+    S_CURVE("S-Curve"),
+}
+
+@Serializable
+enum class LyricCardTheme(val label: String) {
+    AUTO("Album Blur"),
+    VELVET_ARC("Velvet Arc"),
+    GRAPHITE_CLASSIC("Graphite Classic"),
+}
+
+@Serializable
+enum class VisualizerStyle(val label: String) {
+    OFF("Off"),
+    AMBIENT("Ambient Pulse"),
+    SPECTRUM("Spectrum Bars"),
+    WAVEFORM("Waveform"),
+}
 
 val DEFAULT_SPONSORBLOCK_CATEGORIES = setOf("music_offtopic", "sponsor", "selfpromo", "interaction")
 
@@ -630,7 +681,7 @@ data class InterfaceSettings(
     val reduceAnimation: Boolean = false,
     /**
      * "What's this song?" from Quick Settings, the widget or the icon's shortcut listens in a
-     * small card over the app on screen instead of opening NepTune, while Android lets the app
+     * small card over the app on screen instead of opening Arhym, while Android lets the app
      * display over other apps.
      */
     val recognizeOverApps: Boolean = true,
@@ -663,8 +714,8 @@ data class InterfaceSettings(
     val likedCoverFromLatest: Boolean = false,
     /** How round the player's cover is, in dp: 0 is a square with sharp corners. Not used with [fullScreenCover]. */
     val coverCornerDp: Int = 28,
-    val coverColorBackground: Boolean = false,
-    val hideVolumeBar: Boolean = false,
+    val coverColorBackground: Boolean = true,
+    val hideVolumeBar: Boolean = true,
     /** Volume keys move the volume without Android's panel; only offered while the player's own slider is shown. */
     val hideDeviceVolumeBar: Boolean = false,
     val hideSongStatus: Boolean = false,
@@ -672,13 +723,13 @@ data class InterfaceSettings(
     /** The Comments button in the player (in the pill beside the audio output) and in the song's menu. */
     val commentsButton: Boolean = true,
     /** Show the current lyric above the controls, independently of the player layout. */
-    val lyricsPreview: Boolean = true,
+    val lyricsPreview: Boolean = false,
     val syncedLyrics: Boolean = true,
-    val blurLyrics: Boolean = true,
+    val blurLyrics: Boolean = false,
     /** On the lyrics view, the controls slide away after a few seconds untouched, leaving the lyrics. */
     val lyricsFocus: Boolean = true,
     /** The mini player's glass takes the cover's colour; off keeps it plain. */
-    val miniPlayerTint: Boolean = true,
+    val miniPlayerTint: Boolean = false,
     /** An artist's page is washed with a deep shade of their photo's colour; off keeps the theme's own. */
     val artistPageTint: Boolean = true,
     /** How deep that wash is: a soft wash of the photo's colour, or the deep shade alone. */
@@ -696,7 +747,7 @@ data class InterfaceSettings(
     /** The daylist card near the top of Home. */
     val homeDaylist: Boolean = true,
     /** The Podcasts tab in the dock and podcast rows on Home; off, both are left out. */
-    val podcasts: Boolean = true,
+    val podcasts: Boolean = false,
     /** The Radio tab in the dock (the account's mixes and live stations); off, the dock is a tab shorter. */
     val radioTab: Boolean = true,
     /** The full-screen video fills the screen instead of fitting inside it; the fit/fill button and a two-finger pinch set it, and it is kept between sessions. */
@@ -764,13 +815,13 @@ data class InterfaceSettings(
     val lyricsAnimation: LyricsAnimation = LyricsAnimation.FLUID,
     /** Lyrics text size, as a fraction of the standard size. */
     val lyricsTextScale: Float = 1f,
-    val playerStyle: PlayerStyle = PlayerStyle.CLASSIC,
+    val playerStyle: PlayerStyle = PlayerStyle.APPLE_MUSIC,
     val dockMotion: DockMotion = DockMotion.MINIMIZE,
     val controlStyle: ControlStyle = ControlStyle.BLOOM,
     /** The cover drifts and zooms slowly in the player while a song plays. */
-    val movingCover: Boolean = true,
+    val movingCover: Boolean = false,
     /** One or two of Home's song and album cards drift and zoom the same way while the page sits still. */
-    val homeMovingCovers: Boolean = true,
+    val homeMovingCovers: Boolean = false,
     /** How strong taps and buzzes are, 0 (off) to 1. */
     val hapticStrength: Float = 0.6f,
     /** Look for a new release once a day when the app opens. */
@@ -778,7 +829,7 @@ data class InterfaceSettings(
     /** Add this phone to the app's anonymous usage counts (see Usage). */
     val countUsage: Boolean = true,
     /** How the glass of the dock, buttons and bars looks. */
-    val glassStyle: GlassStyle = GlassStyle.WEB,
+    val glassStyle: GlassStyle = GlassStyle.LIQUID,
     /**
      * The version of the glass style choices [glassStyle] was saved under, [GLASS_STYLE_VERSION]
      * for anything made now. Settings saved before it was written down, when Liquid (now
@@ -789,7 +840,7 @@ data class InterfaceSettings(
     /** Whether a list of choices in Settings opens as a page of its own or a popup sheet. */
     val choiceMenus: ChoiceMenuStyle = ChoiceMenuStyle.SCREEN,
     /** Pages blur and fade out as they scroll under the status bar. */
-    val frostedTopEdge: Boolean = true,
+    val frostedTopEdge: Boolean = false,
     /** The status bar and the navigation bar sit on the page's background colour instead of the page showing through them. */
     val solidSystemBars: Boolean = false,
     /** How the dock's highlight travels between tabs. */
@@ -823,7 +874,7 @@ data class InterfaceSettings(
     /** The switches Battery saver turned off, as they were just before it; given back when another profile is chosen. */
     val saverSnapshot: SaverSwitches? = null,
     /** Player backgrounds and their glow hold still instead of drifting (Battery saver). */
-    val stillBackdrops: Boolean = false,
+    val stillBackdrops: Boolean = true,
     /** The rate high performance mode asks for, in Hz; 0 (saved by older versions) counts as 60. */
     val refreshRateHz: Int = 60,
     /** How the full player rises over the page and drops away. */
@@ -836,6 +887,31 @@ data class InterfaceSettings(
     val wideLayout: Boolean = true,
     /** On large screens, the player stays docked beside the page while a song is loaded. */
     val sidePlayer: Boolean = true,
+    /** Wrap Now Playing title, artist and quick actions inside a frosted glass capsule. */
+    val playerGlassCapsule: Boolean = true,
+    /** Circular frosted glass transport controls with elastic press bloom. */
+    val playerGlassTransport: Boolean = true,
+    /** Floating circular collapse and Devices/Cast pills in the Now Playing header. */
+    val playerTopPills: Boolean = true,
+    /** Floating right-edge Romanize & Sync Offset pills on the Lyrics screen. */
+    val lyricsFloatingPills: Boolean = true,
+    /** Accent-tinted section headers, dividers, and framed Home cards. */
+    val homeAccentDividers: Boolean = true,
+    /** A1: Fast 720p lyric video export toggle. */
+    val videoFast720p: Boolean = false,
+    /** B1: Theme style for exported lyric cards & videos. */
+    val lyricCardTheme: LyricCardTheme = LyricCardTheme.AUTO,
+    /** A3: Auto-pause heavy animations when Battery Saver is active. */
+    val adaptiveBatteryThrottle: Boolean = true,
+    /** C3: Real-time visualizer style on Now Playing. */
+    val visualizerStyle: VisualizerStyle = VisualizerStyle.AMBIENT,
+    /** C6: Time-synced capsule & Home ordering. */
+    val timeSyncedCapsules: Boolean = true,
+    /** F4: High-contrast Pocket / Driving gesture mode. */
+    val pocketDrivingMode: Boolean = false,
+    /** E6: Focus Pomodoro timer duration (minutes). */
+    val pomodoroFocusMinutes: Int = 25,
+    val pomodoroBreakMinutes: Int = 5,
     /** Your top songs play behind the Wrapped story; off is its mute button, kept for next time. */
     val wrappedMusic: Boolean = true,
 )
@@ -1300,10 +1376,37 @@ object AppSettings {
         val saved = p.getString(K_STATE, null)?.let { runCatching { json.parseToJsonElement(it) }.getOrNull() }
         val migrated = saved?.let(::migrateGlassStyle)
         val stored = migrated?.let { runCatching { json.decodeFromJsonElement(SettingsState.serializer(), it) }.getOrNull() }
-        publish(stored ?: migrateLegacy(p))
-        // Moved to the new glass style: written back at once, so it's moved only this once
-        // and a later choice of the old default (now Frosted) is kept.
-        if (stored != null && migrated !== saved) {
+        var loaded = stored ?: migrateLegacy(p)
+        var migratedUiV23 = false
+        if (!p.getBoolean("arhym_framed_glass_v23", false)) {
+            loaded = loaded.copy(
+                ui = loaded.ui.copy(
+                    pageLayout = PageLayout.CLASSIC,
+                    playerStyle = PlayerStyle.APPLE_MUSIC,
+                    fullScreenCover = false,
+                    fullScreenListCover = false,
+                    coverCornerDp = 28,
+                    coverGlow = true,
+                    coverColorBackground = true,
+                    reduceBlur = false,
+                    glassStyle = GlassStyle.LIQUID,
+                    hideVolumeBar = true,
+                    podcasts = false,
+                    dockSlidesAway = false,
+                    movingCover = false,
+                    homeMovingCovers = false,
+                    stillBackdrops = true,
+                    blurLyrics = false,
+                    frostedTopEdge = false,
+                    highRefreshRate = true,
+                    miniPlayerTint = false,
+                ),
+            )
+            p.edit { putBoolean("arhym_framed_glass_v23", true) }
+            migratedUiV23 = true
+        }
+        publish(loaded)
+        if ((stored != null && migrated !== saved) || migratedUiV23) {
             dirty.set(true)
             persistJob = persistScope.launch { persistNow() }
         }
@@ -1516,6 +1619,142 @@ fun materialLookApplied(s: SettingsState, on: Boolean): SettingsState {
             reduceBlur = kept.reduceBlur, frostedTopEdge = kept.frostedTopEdge, coverGlow = kept.coverGlow,
             solidSystemBars = kept.solidSystemBars, sheetStyle = kept.sheetStyle, listBackground = kept.listBackground,
             pageButtons = kept.pageButtons, wavySeekbar = kept.wavySeekbar,
+        ),
+    )
+}
+
+/** Settings saved before enabling Graphite Classic so turning it off restores them cleanly. */
+@Serializable
+data class GraphiteSwitches(
+    val pureBlack: Boolean,
+    val colorFromArtwork: Boolean,
+    val dynamicColor: Boolean,
+    val materialLook: Boolean,
+    val playerStyle: PlayerStyle,
+    val fullScreenCover: Boolean,
+    val coverGlow: Boolean,
+    val reduceBlur: Boolean,
+)
+
+fun graphiteClassicApplied(s: SettingsState, on: Boolean): SettingsState {
+    val theme = s.theme
+    val ui = s.ui
+    if (on) {
+        if (theme.graphiteClassic) return s
+        val kept = GraphiteSwitches(
+            pureBlack = theme.pureBlack,
+            colorFromArtwork = theme.colorFromArtwork,
+            dynamicColor = theme.dynamicColor,
+            materialLook = ui.materialLook,
+            playerStyle = ui.playerStyle,
+            fullScreenCover = ui.fullScreenCover,
+            coverGlow = ui.coverGlow,
+            reduceBlur = ui.reduceBlur,
+        )
+        return s.copy(
+            theme = theme.copy(
+                graphiteClassic = true,
+                graphiteSnapshot = kept,
+                velvetArc = false,
+                pureBlack = false,
+                colorFromArtwork = false,
+                dynamicColor = false,
+            ),
+            ui = ui.copy(
+                materialLook = false,
+                playerStyle = PlayerStyle.CLICK_WHEEL,
+                fullScreenCover = false,
+                coverGlow = false,
+                reduceBlur = true,
+            ),
+        )
+    }
+    val kept = theme.graphiteSnapshot ?: return s.copy(
+        theme = theme.copy(graphiteClassic = false),
+        ui = if (ui.playerStyle == PlayerStyle.CLICK_WHEEL) ui.copy(playerStyle = PlayerStyle.APPLE_MUSIC) else ui,
+    )
+    return s.copy(
+        theme = theme.copy(
+            graphiteClassic = false,
+            graphiteSnapshot = null,
+            pureBlack = kept.pureBlack,
+            colorFromArtwork = kept.colorFromArtwork,
+            dynamicColor = kept.dynamicColor,
+        ),
+        ui = ui.copy(
+            materialLook = kept.materialLook,
+            playerStyle = kept.playerStyle,
+            fullScreenCover = kept.fullScreenCover,
+            coverGlow = kept.coverGlow,
+            reduceBlur = kept.reduceBlur,
+        ),
+    )
+}
+
+/** Settings saved before enabling Velvet Arc so turning it off restores them cleanly. */
+@Serializable
+data class VelvetSwitches(
+    val pureBlack: Boolean,
+    val colorFromArtwork: Boolean,
+    val dynamicColor: Boolean,
+    val materialLook: Boolean,
+    val playerStyle: PlayerStyle,
+    val fullScreenCover: Boolean,
+    val coverGlow: Boolean,
+    val reduceBlur: Boolean,
+)
+
+fun velvetArcApplied(s: SettingsState, on: Boolean): SettingsState {
+    val theme = s.theme
+    val ui = s.ui
+    if (on) {
+        if (theme.velvetArc) return s
+        val kept = VelvetSwitches(
+            pureBlack = theme.pureBlack,
+            colorFromArtwork = theme.colorFromArtwork,
+            dynamicColor = theme.dynamicColor,
+            materialLook = ui.materialLook,
+            playerStyle = ui.playerStyle,
+            fullScreenCover = ui.fullScreenCover,
+            coverGlow = ui.coverGlow,
+            reduceBlur = ui.reduceBlur,
+        )
+        return s.copy(
+            theme = theme.copy(
+                velvetArc = true,
+                velvetSnapshot = kept,
+                graphiteClassic = false,
+                pureBlack = false,
+                colorFromArtwork = false,
+                dynamicColor = false,
+            ),
+            ui = ui.copy(
+                materialLook = false,
+                playerStyle = PlayerStyle.VELVET_ARC,
+                fullScreenCover = false,
+                coverGlow = false,
+                reduceBlur = true,
+            ),
+        )
+    }
+    val kept = theme.velvetSnapshot ?: return s.copy(
+        theme = theme.copy(velvetArc = false),
+        ui = if (ui.playerStyle == PlayerStyle.VELVET_ARC) ui.copy(playerStyle = PlayerStyle.APPLE_MUSIC) else ui,
+    )
+    return s.copy(
+        theme = theme.copy(
+            velvetArc = false,
+            velvetSnapshot = null,
+            pureBlack = kept.pureBlack,
+            colorFromArtwork = kept.colorFromArtwork,
+            dynamicColor = kept.dynamicColor,
+        ),
+        ui = ui.copy(
+            materialLook = kept.materialLook,
+            playerStyle = kept.playerStyle,
+            fullScreenCover = kept.fullScreenCover,
+            coverGlow = kept.coverGlow,
+            reduceBlur = kept.reduceBlur,
         ),
     )
 }

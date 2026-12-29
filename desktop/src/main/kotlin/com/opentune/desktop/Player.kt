@@ -1092,7 +1092,9 @@ object Player {
 
     /** Where a song's first source is read from: YouTube through the relay, or your server's own file. */
     private fun addressOf(id: String, kind: Streams.Kind): String? = when {
+        id.startsWith("local:") -> id.removePrefix("local:")
         sourceFor != null -> sourceFor?.invoke(id)
+        AppSettings.playback.value.offlineMode && !Subsonic.isSubsonic(id) -> null
         Subsonic.isSubsonic(id) -> Subsonic.streamUrl(id)
         else -> Relay.addressOf(id, kind)
     }
@@ -1103,6 +1105,10 @@ object Player {
      * meanwhile isn't skipped away from, nor given the old song's up-next.
      */
     private fun autoplayAfter(at: Int) {
+        if (AppSettings.playback.value.offlineMode) {
+            _playing.value = false
+            return
+        }
         val run = queueRun
         // A radio still loading for this queue comes first; it may be all that's needed.
         val pending = radioJob

@@ -47,6 +47,10 @@ val sharedFromCore = listOf(
     "com/opentune/data/history/SpeedDial.kt",
     "com/opentune/data/history/ListenedCollections.kt",
     "com/opentune/data/library/Hidden.kt",
+    "com/opentune/data/library/HomeFeedCache.kt",
+    "com/opentune/data/library/CacheBudget.kt",
+    "com/opentune/data/search/SearchEngine.kt",
+    "com/opentune/playback/QueueTools.kt",
     // The one reading of a song's and an act's name, which a play's key is built from.
     "com/opentune/data/library/SongNames.kt",
     "com/opentune/data/SavedFile.kt",
@@ -187,24 +191,38 @@ val nativeAudio = tasks.register("nativeAudio") {
         val dir = out.get().asFile.resolve(prefix).apply { deleteRecursively(); mkdirs() }
         fun lib(name: String) = dir.resolve(when { win -> "$name.dll"; mac -> "lib$name.dylib"; else -> "lib$name.so" }).absolutePath
         val compiler = if (win) "gcc" else "cc"
-        val found = runCatching { ProcessBuilder(compiler, "--version").redirectErrorStream(true).start().apply { inputStream.readBytes() }.waitFor() == 0 }.getOrDefault(false)
-        if (!found) {
+        val hasGcc = runCatching { ProcessBuilder(compiler, "--version").redirectErrorStream(true).start().apply { inputStream.readBytes() }.waitFor() == 0 }.getOrDefault(false)
+        val zigExe = listOf(
+            System.getenv("ZIG_EXE"),
+            "${System.getProperty("user.home")}/.tools/zig-windows-x86_64-0.14.0/zig.exe",
+        ).filterNotNull().map(::file).firstOrNull { it.isFile }
+        val ccCmd = when {
+            hasGcc -> listOf(compiler)
+            win && zigExe != null -> listOf(zigExe.absolutePath, "cc", "-target", "x86_64-windows-gnu")
+            else -> emptyList()
+        }
+        if (ccCmd.isEmpty()) {
             check(System.getenv("CI") == null) { "No C compiler ($compiler) to build the sound output" }
             logger.warn("No C compiler ($compiler): the desktop app plays through Java Sound only")
             return@doLast
         }
-        val shared = when { win -> listOf("-shared", "-static-libgcc"); mac -> listOf("-dynamiclib"); else -> listOf("-shared", "-fPIC") }
+        val shared = when {
+            win && hasGcc -> listOf("-shared", "-static-libgcc")
+            win -> listOf("-shared")
+            mac -> listOf("-dynamiclib")
+            else -> listOf("-shared", "-fPIC")
+        }
         // The sound output, on miniaudio, everywhere.
         val builds = mutableListOf(
-            listOf(compiler) + shared + listOf("-O2", "-fvisibility=hidden", "-I", header.parentFile.absolutePath, audio.absolutePath, "-o", lib("otaudio")) + when {
+            ccCmd + shared + listOf("-O2", "-fvisibility=hidden", "-I", header.parentFile.absolutePath, audio.absolutePath, "-o", lib("otaudio")) + when {
                 win -> listOf("-lole32")
                 mac -> listOf("-framework", "CoreFoundation", "-framework", "CoreAudio", "-framework", "AudioToolbox", "-lpthread", "-lm")
                 else -> listOf("-ldl", "-lpthread", "-lm")
             },
         )
         // The system's media controls: SMTC on Windows, Now Playing on macOS. Linux's MPRIS is D-Bus, from Kotlin.
-        if (win) builds += listOf(compiler) + shared + listOf("-O2", mediaWin.absolutePath, "-o", lib("otmedia"), "-lruntimeobject", "-lole32")
-        if (mac) builds += listOf(compiler) + shared + listOf("-O2", "-fobjc-arc", "-fvisibility=hidden", mediaMac.absolutePath, "-o", lib("otmedia"),
+        if (win) builds += ccCmd + shared + listOf("-O2", mediaWin.absolutePath, "-o", lib("otmedia"), "-lole32") + if (hasGcc) listOf("-lruntimeobject") else emptyList()
+        if (mac) builds += ccCmd + shared + listOf("-O2", "-fobjc-arc", "-fvisibility=hidden", mediaMac.absolutePath, "-o", lib("otmedia"),
             "-framework", "Foundation", "-framework", "AppKit", "-framework", "MediaPlayer")
         for (command in builds) {
             val process = ProcessBuilder(command).redirectErrorStream(true).start()
@@ -222,7 +240,7 @@ sourceSets {
             srcDir(appSources)
             srcDir(generateBuildConfig)
             srcDir("src/shim/kotlin")
-            include("com/opentune/desktop/**", "com/opentune/core/**", "shim/**")
+            include("com/opentune/desktop/**", "com/opentune/core/**", "shim/**", "com/opentune/ui/theme/VelvetThemeStub.kt")
             include(sharedFromCore.filter { it.endsWith(".kt") || it.endsWith("**") })
             include(sharedFromApp)
         }
@@ -371,32 +389,40 @@ compose.desktop {
         mainClass = "com.opentune.desktop.MainKt"
         // A native crash's report beside the app (the portable folder), as hs_err_pid….log, rather
         // than wherever it happened to be started from; Java falls back to the temp folder if that can't be written.
-        jvmArgs += listOf("-XX:ErrorFile=\$APPDIR/../hs_err_pid%p.log")
+        jvmArgs += listOf(
+            "-Xms96m",
+            "-Xmx512m",
+            "-XX:+UseG1GC",
+            "-XX:MaxGCPauseMillis=20",
+            "-XX:+UseStringDeduplication",
+            "-XX:+TieredCompilation",
+            "-XX:ErrorFile=\$APPDIR/../hs_err_pid%p.log",
+        )
         nativeDistributions {
             // What each system's own installer tools make; the AppImage and the portable zip are wrapped
             // around createDistributable's app image by CI (see packaging/appimage.sh).
             targetFormats(TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Dmg, TargetFormat.Deb, TargetFormat.Rpm)
-            packageName = "OpenTune"
+            packageName = "Arhym"
             // Installers need MAJOR.MINOR.BUILD with MAJOR above 0; the app's own version shows inside.
-            packageVersion = "1.0.$appVersionCode"
-            description = "A music player for YouTube Music"
-            vendor = "OpenTune"
+            packageVersion = "2.1.0"
+            description = "Arhym — Your Sound, Your Rhythm"
+            vendor = "Arhym"
             // What jlink's scan suggests, plus scripting for Rhino, java.sql for the library, EC ciphers for HTTPS,
             // and jdk.security.auth, which D-Bus's sign-in (MPRIS on Linux) reads the user's id with.
             modules("java.instrument", "java.management", "java.net.http", "java.scripting", "java.sql", "jdk.crypto.ec", "jdk.dynalink", "jdk.httpserver", "jdk.jfr", "jdk.security.auth", "jdk.unsupported")
             macOS {
                 iconFile.set(project.file("packaging/icons/AppIcon.icns"))
-                bundleID = "com.opentune.desktop"
-                // opentune:// links open in the app; macOS hands them over as Apple Events (DeepLinks).
+                bundleID = "com.arhym.desktop"
+                // arhym:// links open in the app; macOS hands them over as Apple Events (DeepLinks).
                 infoPlist {
                     extraKeysRawXml = """
                         <key>CFBundleURLTypes</key>
                         <array>
                             <dict>
                                 <key>CFBundleURLName</key>
-                                <string>com.opentune.desktop</string>
+                                <string>com.arhym.desktop</string>
                                 <key>CFBundleURLSchemes</key>
-                                <array><string>opentune</string></array>
+                                <array><string>arhym</string></array>
                             </dict>
                         </array>
                     """.trimIndent()
@@ -404,12 +430,12 @@ compose.desktop {
             }
             windows {
                 iconFile.set(project.file("packaging/icons/AppIcon.ico"))
-                menuGroup = "OpenTune"
-                upgradeUuid = "6c1f6c2e-5a3b-4d34-9a51-0e9c1d8f2a71"
+                menuGroup = "Arhym"
+                upgradeUuid = "a7f4e912-3b6c-4d89-9a51-2026a7f4e912"
             }
             linux {
                 iconFile.set(project.file("packaging/icons/AppIcon.png"))
-                debMaintainer = "78946189+justshivv@users.noreply.github.com"
+                debMaintainer = "arhym"
                 rpmLicenseType = "GPL-3.0"
             }
         }

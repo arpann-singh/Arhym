@@ -1,5 +1,8 @@
 package com.opentune.desktop
 
+import androidx.compose.foundation.border
+import androidx.compose.ui.text.font.FontWeight
+
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -108,14 +111,41 @@ internal fun HomePage(onOpen: (ShelfItem) -> Unit, onOpenAny: (Any) -> Unit) {
     val scope = rememberCoroutineScope()
     val recent by Library.recent.collectAsState()
     val liked by LikedSongs.all.collectAsState()
+    val localSongs by LocalLibraryDesktop.songs.collectAsState()
+    val homeConfig by HomePrefs.config.collectAsState()
+    val playback by com.opentune.data.settings.AppSettings.playback.collectAsState()
     val history = rememberHistory()
-    val moods by produceState(emptyList<MoodGenre>()) { value = runCatching { Pages.moods() }.getOrDefault(emptyList()) }
+    val moods by produceState(emptyList<MoodGenre>(), playback.offlineMode) {
+        value = if (playback.offlineMode) emptyList() else runCatching { Pages.moods() }.getOrDefault(emptyList())
+    }
     fun load() {
+        if (com.opentune.data.settings.AppSettings.playback.value.offlineMode) {
+            shelves = emptyList()
+            failed = false
+            return
+        }
+        val cacheDir = java.io.File(System.getProperty("user.home"), ".Arhym").apply { mkdirs() }
         failed = false
         scope.launch {
+            if (shelves == null) {
+                val cached = withContext(Dispatchers.IO) {
+                    com.opentune.data.library.HomeFeedCache.load(cacheDir)
+                }
+                if (cached.isNotEmpty() && shelves == null) {
+                    shelves = cached.map { c -> Pages.Shelf(c.title, c.items) }
+                }
+            }
             runCatching { Pages.home() }
-                .onSuccess { shelves = it.shelves; next = it.next }
-                .onFailure { failed = true }
+                .onSuccess { res ->
+                    shelves = res.shelves; next = res.next
+                    val entries = res.shelves.take(6).map { sh ->
+                        com.opentune.data.model.HomeShelf(sh.title, sh.items.take(10))
+                    }
+                    withContext(Dispatchers.IO) {
+                        com.opentune.data.library.HomeFeedCache.save(cacheDir, entries)
+                    }
+                }
+                .onFailure { if (shelves.isNullOrEmpty()) failed = true }
         }
     }
     fun add(more: List<Pages.Shelf>) {
@@ -144,7 +174,7 @@ internal fun HomePage(onOpen: (ShelfItem) -> Unit, onOpenAny: (Any) -> Unit) {
         load()
     }
     // Come back to (Back from an album opened here), it shows what it had rather than loading again.
-    LaunchedEffect(Unit) { if (shelves == null) load() }
+    LaunchedEffect(playback.offlineMode) { if (shelves == null || playback.offlineMode) load() }
     val list = rememberLazyListState()
     val nearEnd by remember {
         derivedStateOf {
@@ -154,59 +184,127 @@ internal fun HomePage(onOpen: (ShelfItem) -> Unit, onOpenAny: (Any) -> Unit) {
     }
     LaunchedEffect(nearEnd, next, shelves, extrasDone) { if (nearEnd) more() }
 
-    val speedDial = remember(history) { SpeedDial.fromHistory(history, limit = 27) }
-    val mixes = remember(history) { DailyMixes.build(history) }
+    val speedDial by produceState(emptyList<ShelfItem>(), history) {
+        value = if (history.isEmpty()) emptyList() else withContext(Dispatchers.Default) { SpeedDial.fromHistory(history, limit = 27) }
+    }
+    val mixes by produceState(emptyList<DailyMixes.Mix>(), history) {
+        value = if (history.isEmpty()) emptyList() else withContext(Dispatchers.Default) { DailyMixes.build(history) }
+    }
     val loaded = shelves
-    // The dashboard's banners for computers (it names them "web") and its featured playlists.
-    val runtime by com.opentune.data.config.RemoteConfig.state.collectAsState()
-    val closedBanners by com.opentune.data.config.HomeDismissals.banners.collectAsState()
-    val closedPlaylists by com.opentune.data.config.HomeDismissals.playlists.collectAsState()
-    LaunchedEffect(Unit) { runCatching { com.opentune.data.config.RemoteConfig.refresh() } }
-    val banners = runtime.banners.filter { "web" in it.platforms && it.id !in closedBanners }
-    val featured = runtime.playlists.takeIf { com.opentune.data.config.HomeDismissals.showsPlaylists(it.map { p -> p.id }, closedPlaylists) }.orEmpty()
+    val account by com.opentune.data.account.AccountStore.account.collectAsState()
+    val firstName = account?.name?.substringBefore(' ')?.trim()?.takeIf { it.isNotBlank() }
+    val greetingTitle = firstName?.let { "${greeting()}, $it" } ?: greeting()
+    val moodLine = when (java.time.LocalTime.now().hour) {
+        in 5..11 -> "Start the day with your rhythm"
+        in 12..16 -> "Keep your sound flowing"
+        in 17..21 -> "Unwind to your own rhythm"
+        else -> "Midnight vibes, your sound"
+    }
+    val featured = emptyList<com.opentune.data.config.RemotePlaylist>()
     ScrollPage(
-        greeting(), state = list, webGutter = true, spacing = 44.dp,
+        greetingTitle,
+        subtitle = moodLine,
+        state = list,
+        webGutter = true,
+        spacing = 28.dp,
         trailing = { RefreshButton(spinning = loaded == null && !failed, onClick = ::refresh) },
     ) {
-        banners.forEach { b -> item(key = "banner:${b.id}") { DashboardBanner(b) } }
-        if (recent.isNotEmpty()) item(key = "recents") {
-            SongGrid("Recents", recent.take(40), radio = true, actions = {
-                PageIconButton(Glyph.Shuffle, "Shuffle recents") { Player.playAll(recent.shuffled(), 0) }
-            })
-        }
-        if (mixes.isNotEmpty() || speedDial.isNotEmpty()) item(key = "picks") {
-            ShelfSection("Top picks for you", "Made from what you play") { TopPicks(mixes, speedDial.take(8), onOpenMix = { onOpenAny(it) }) }
-        }
-        if (featured.isNotEmpty()) item(key = "featured") {
-            ShelfSection(runtime.title("featured-playlists", "From the community"), action = {
-                PageIconButton(Glyph.Close, "Hide these playlists") {
-                    com.opentune.data.config.HomeDismissals.dismissPlaylists(featured.map { it.id })
-                }
-            }) {
-                val since = remember { System.nanoTime() }
-                ShelfScroller(ShelfKind.SQUARE) {
-                    shelfItems(featured.map { p -> ShelfItem(p.title, "Playlist • NepTune picks", p.artwork, null, p.browseId) }, ShelfKind.SQUARE, since) { _, card ->
-                        SquareLockup(card, onOpen = { onOpen(card) }, onPlay = rememberCardPlay(card))
+        homeConfig.visibleOrdered.forEach { section ->
+            when (section) {
+                HomePrefs.Section.MOOD_CHIPS -> if (!playback.offlineMode) item(key = "greeting-mood") {
+                    val scope = rememberCoroutineScope()
+                    var busyMood by remember { mutableStateOf<String?>(null) }
+                    val gutter = LocalGutter.current
+                    val moodsList = listOf(
+                        "Focus" to Glyph.Play,
+                        "Workout" to Glyph.Shuffle,
+                        "Chill" to Glyph.Music,
+                        "Late Night" to Glyph.History,
+                        "Feel Good" to Glyph.HeartFilled,
+                    )
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = gutter),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        moodsList.forEach { (mood, icon) ->
+                            val active = busyMood == mood
+                            val hover = remember { MutableInteractionSource() }
+                            val hovered by hover.collectIsHoveredAsState()
+                            androidx.compose.material3.Surface(
+                                onClick = {
+                                    if (busyMood != null) return@Surface
+                                    busyMood = mood
+                                    scope.launch {
+                                        try {
+                                            val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                com.opentune.data.innertube.InnertubeParser.parseSearchPage(
+                                                    com.opentune.data.innertube.Innertube.search("$mood music"),
+                                                ).rows.mapNotNull { row ->
+                                                    (row as? com.opentune.data.model.SearchResult.TopTrack)?.song
+                                                        ?: (row as? com.opentune.data.model.SearchResult.Track)?.song
+                                                }
+                                            }
+                                            if (found.isNotEmpty()) Player.playAll(found.shuffled(), 0)
+                                        } finally {
+                                            busyMood = null
+                                        }
+                                    }
+                                },
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (hovered || active) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
+                                contentColor = if (hovered || active) Color.White else MaterialTheme.colorScheme.onSurface,
+                                border = androidx.compose.foundation.BorderStroke(
+                                    1.dp,
+                                    if (hovered || active) MaterialTheme.colorScheme.primary.copy(alpha = 0.68f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.20f),
+                                ),
+                                modifier = Modifier.hoverable(hover),
+                            ) {
+                                Row(
+                                    Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                ) {
+                                    Icon(icon, null, Modifier.size(15.dp))
+                                    Text(
+                                        if (active) "Loading…" else mood,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
-            }
-        }
-        when {
-            failed -> item(key = "failed") { Message("Couldn't load Home", "Check your connection and try again.", action = "Try again" to ::load) }
-            loaded == null -> items(3, key = { "placeholder$it" }) { ShelfPlaceholder() }
-            else -> {
-                itemsIndexed(loaded, key = { i, _ -> "yt$i" }) { i, shelf ->
-                    // Home's song shelves (Quick picks, Listen again) are loosely related: a song starts its own radio.
-                    if (isSongShelf(shelf)) SongGrid(shelf.title, shelf.items.mapNotNull(Pages::songOf), subtitle = shelf.subtitle, radio = true)
-                    else ShelfRow(shelf, onOpen, radio = true)
+                HomePrefs.Section.LOCAL_MUSIC -> if (localSongs.isNotEmpty()) item(key = "local-music") {
+                    SongGrid("Local music", localSongs.take(40), subtitle = "${localSongs.size} track(s) from your folders", radio = false, actions = {
+                        PageIconButton(Glyph.Shuffle, "Shuffle local music") { Player.playAll(localSongs.shuffled(), 0) }
+                    })
                 }
-                if (next != null || !extrasDone) item(key = "more") { ShelfPlaceholder() }
+                HomePrefs.Section.RECENTS -> if (recent.isNotEmpty()) item(key = "recents") {
+                    SongGrid("Recents", recent.take(40), radio = !playback.offlineMode, actions = {
+                        PageIconButton(Glyph.Shuffle, "Shuffle recents") { Player.playAll(recent.shuffled(), 0) }
+                    })
+                }
+                HomePrefs.Section.TOP_PICKS -> if (!playback.offlineMode && (mixes.isNotEmpty() || speedDial.isNotEmpty())) item(key = "picks") {
+                    ShelfSection("Top picks for you", "Made from what you play") { TopPicks(mixes, speedDial.take(8), onOpenMix = { onOpenAny(it) }) }
+                }
+                HomePrefs.Section.YTM_SHELVES -> if (!playback.offlineMode) when {
+                    failed -> item(key = "failed") { Message("Couldn't load Home", "Check your connection and try again.", action = "Try again" to ::load) }
+                    loaded == null -> items(3, key = { "placeholder$it" }) { ShelfPlaceholder() }
+                    else -> {
+                        itemsIndexed(loaded, key = { i, _ -> "yt$i" }) { i, shelf ->
+                            if (isSongShelf(shelf)) SongGrid(shelf.title, shelf.items.mapNotNull(Pages::songOf), subtitle = shelf.subtitle, radio = true)
+                            else ShelfRow(shelf, onOpen, radio = true)
+                        }
+                        if (next != null || !extrasDone) item(key = "more") { ShelfPlaceholder() }
+                    }
+                }
+                HomePrefs.Section.MOODS -> if (!playback.offlineMode && moods.isNotEmpty() && loaded != null) item(key = "moods") {
+                    ShelfSection("Moods & genres", onSeeAll = null) { MoodRow(moods) { onOpenAny(MoodKey(it.title, it.browseId, it.params)) } }
+                }
             }
         }
-        if (moods.isNotEmpty() && loaded != null) item(key = "moods") {
-            ShelfSection("Moods & genres", onSeeAll = null) { MoodRow(moods) { onOpenAny(MoodKey(it.title, it.browseId, it.params)) } }
-        }
-        if (liked.isNotEmpty() && loaded != null) item(key = "liked") {
+        if (liked.isNotEmpty() && loaded != null && !playback.offlineMode) item(key = "liked") {
             ShelfRow(Pages.Shelf("From your liked songs", liked.take(20).map(Pages::cardOf)), onOpen)
         }
     }

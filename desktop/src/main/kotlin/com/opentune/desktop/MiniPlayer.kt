@@ -154,7 +154,7 @@ internal class MiniActions(
  * The mini player's card: a slim strip (the cover, the song, previous, play and next, a fine
  * line along its foot for where the song is), or the cover alone filling a square. Under the
  * pointer, or with the keyboard in it, the extras come up: like, volume, keep on top, back to
- * NepTune and close; on the square the song and the controls rise over a dark fade at its foot.
+ * Arhym and close; on the square the song and the controls rise over a dark fade at its foot.
  *
  * Its fill is the theme's surface leaning toward the cover's colour, a little see-through when
  * [seeThrough] (the window behind it is then clear), with a hairline edge and a soft shadow.
@@ -231,7 +231,19 @@ private fun MiniCompact(
                 Column(Modifier.weight(1f)) {
                     MiniTitle(song?.title?.ifBlank { null } ?: if (info.loading) "Loading…" else "Nothing playing", webType(14f, 18f, 600), ink, marquee = active && !still)
                     Box(Modifier.fillMaxWidth().height(EXTRAS_ROW), contentAlignment = Alignment.CenterStart) {
-                        val second = info.error ?: song?.artist?.ifBlank { null } ?: if (song == null) "Pick a song to play" else ""
+                        val lyricsState = song?.let { rememberLyrics(it) }
+                        val pos by androidx.compose.runtime.produceState(0L, song?.videoId, active) {
+                            if (song == null || !active) return@produceState
+                            while (true) {
+                                value = Player.positionMs()
+                                kotlinx.coroutines.delay(500L)
+                            }
+                        }
+                        val liveLyric = (lyricsState as? LyricsState.Found)?.lyrics?.let { lyr ->
+                            (lyr as? com.opentune.data.lyrics.Lyrics.Synced)?.lines
+                                ?.lastOrNull { it.startMs <= pos }?.text?.takeIf { it.isNotBlank() }
+                        }
+                        val second = info.error ?: liveLyric ?: song?.artist?.ifBlank { null } ?: if (song == null) "Pick a song to play" else ""
                         Text(
                             second, maxLines = 1, overflow = TextOverflow.Ellipsis, style = webType(13f, 17f),
                             color = if (info.error != null) MaterialTheme.colorScheme.error else soft,
@@ -255,7 +267,7 @@ private fun MiniCompact(
                             MiniVolume(info.volume, idle, wash, small = true)
                             MiniButton(Glyph.Search, if (searchOpen) "Close search" else "Search songs", actions.toggleSearch, if (searchOpen) keyColour() else idle, wash, small = true)
                             MiniPin(pinned, actions.togglePin, idle, wash, small = true)
-                            MiniButton(Glyph.External, "Back to NepTune", actions.backToApp, idle, wash, small = true)
+                            MiniButton(Glyph.External, "Back to Arhym", actions.backToApp, idle, wash, small = true)
                             MiniButton(Glyph.Close, "Close the mini player", actions.close, idle, wash, small = true)
                         }
                     }
@@ -328,7 +340,7 @@ private fun MiniArtwork(
             Spacer(Modifier.weight(1f))
             MiniButton(Glyph.Search, if (searchOpen) "Close search" else "Search songs", actions.toggleSearch, white, wash, small = true)
             MiniPin(pinned, actions.togglePin, white, wash, small = true, lit = white)
-            MiniButton(Glyph.External, "Back to NepTune", actions.backToApp, white, wash, small = true)
+            MiniButton(Glyph.External, "Back to Arhym", actions.backToApp, white, wash, small = true)
             MiniButton(Glyph.Close, "Close the mini player", actions.close, white, wash, small = true)
         }
         Column(

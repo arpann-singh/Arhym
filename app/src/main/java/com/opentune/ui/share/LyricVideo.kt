@@ -66,13 +66,13 @@ internal class LyricVideo(
         private const val FADE_MS = 420f
 
         /**
-         * The lines a video of [picked] covers, cut to [MAX_MS], with ends filled in where a
-         * source leaves them open (the next line's start, or three seconds).
+         * All selected non-blank lines with ends filled in where a source leaves them open
+         * (the next line's start, or three seconds). No duration cap.
          */
         fun span(picked: List<LyricLine>): List<LyricLine> {
             val sorted = picked.filter { it.text.isNotBlank() }.sortedBy { it.startMs }
             if (sorted.isEmpty()) return emptyList()
-            val ended = sorted.mapIndexed { i, l ->
+            return sorted.mapIndexed { i, l ->
                 val next = sorted.getOrNull(i + 1)?.startMs
                 val end = when {
                     l.endMs > l.startMs -> l.endMs
@@ -81,16 +81,14 @@ internal class LyricVideo(
                 }
                 l.copy(endMs = end)
             }
-            val first = ended.first().startMs
-            return ended.filter { it.startMs - first < MAX_MS - LEAD_MS - TAIL_MS }
         }
 
         /** Where the video starts, in the song's lyric time. */
         fun startOf(lines: List<LyricLine>): Long = (lines.first().startMs - LEAD_MS).coerceAtLeast(0)
 
-        /** How long the video runs. */
+        /** How long the video runs (full span of selected lines). */
         fun lengthOf(lines: List<LyricLine>): Long =
-            (min(lines.last().endMs + TAIL_MS, startOf(lines) + MAX_MS) - startOf(lines)).coerceAtLeast(3_000)
+            (lines.last().endMs + TAIL_MS - startOf(lines)).coerceAtLeast(3_000)
 
         private fun ease(x: Float): Float {
             val t = x.coerceIn(0f, 1f)

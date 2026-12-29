@@ -33,10 +33,11 @@ import com.opentune.data.settings.ThemeMode
 import com.opentune.data.settings.ThemeSettings
 
 @Composable
-fun ThemeSettings.isDark(): Boolean = when (mode) {
-    ThemeMode.SYSTEM -> isSystemInDarkTheme()
-    ThemeMode.LIGHT -> false
-    ThemeMode.DARK -> true
+fun ThemeSettings.isDark(): Boolean = when {
+    graphiteClassic || velvetArc -> true
+    mode == ThemeMode.SYSTEM -> isSystemInDarkTheme()
+    mode == ThemeMode.LIGHT -> false
+    else -> true
 }
 
 fun PaletteStyleOption.toPaletteStyle(): PaletteStyle = PaletteStyle.valueOf(name)
@@ -98,11 +99,13 @@ fun OpenTuneTheme(
     val wallpaper = if (useWallpaper) wallpaperScheme(context, dark) else null
     val accentSeed = seed ?: wallpaper?.primary ?: Color(settings.seedColor)
     val base = when {
+        settings.velvetArc -> remember { velvetColorScheme() }
+        settings.graphiteClassic -> remember { graphiteColorScheme() }
         expressive -> remember(generated, accentSeed, dark) { expressiveScheme(generated, accentSeed, dark) }
         wallpaper != null -> wallpaper
         else -> generated
     }
-    val scheme = if (dark && settings.pureBlack) base.toPureBlack() else base
+    val scheme = if (dark && settings.pureBlack && !settings.graphiteClassic && !settings.velvetArc) base.toPureBlack() else base
     val shapes = shapesFor(expressive)
 
     MaterialTheme(
@@ -114,6 +117,8 @@ fun OpenTuneTheme(
         CompositionLocalProvider(
             LocalArtworkSeed provides artworkSeed,
             LocalAppShapes provides shapes,
+            LocalGraphiteTheme provides settings.graphiteClassic,
+            LocalVelvetTheme provides settings.velvetArc,
             com.opentune.ui.components.LocalFocusRingColor provides MaterialTheme.colorScheme.primary,
             content = content,
         )
@@ -138,19 +143,29 @@ fun PlayerTheme(seed: Color?, settings: ThemeSettings, neutral: Boolean = false,
     )
     val amoled = settings.playerBackground == com.opentune.data.settings.PlayerBackground.AMOLED
     // Keep artwork-derived background tones even when the layout uses white controls.
-    val playerScheme = if (neutral) scheme.copy(
-        primary = Color.White, onPrimary = Color.Black, secondary = Color.White, tertiary = Color.White,
-        background = Color(0xFF202023), surface = Color(0xFF202023), onSurface = Color.White,
-        onBackground = Color.White, onSurfaceVariant = Color(0xFFCACACE),
-        surfaceContainer = Color(0xFF2B2B2E), surfaceContainerHigh = Color(0xFF36363A),
-    ) else scheme
+    val playerScheme = when {
+        settings.velvetArc -> remember { velvetColorScheme() }
+        settings.graphiteClassic -> remember { graphiteColorScheme() }
+        neutral -> scheme.copy(
+            primary = Color.White, onPrimary = Color.Black, secondary = Color.White, tertiary = Color.White,
+            background = Color(0xFF202023), surface = Color(0xFF202023), onSurface = Color.White,
+            onBackground = Color.White, onSurfaceVariant = Color(0xFFCACACE),
+            surfaceContainer = Color(0xFF2B2B2E), surfaceContainerHigh = Color(0xFF36363A),
+        )
+        else -> scheme
+    }
     MaterialTheme(
-        colorScheme = if (!active) MaterialTheme.colorScheme else if (amoled) rememberSteadyScheme(playerScheme.toPureBlack()) else playerScheme.animated(),
+        colorScheme = if (!active) MaterialTheme.colorScheme else if (settings.graphiteClassic || settings.velvetArc) playerScheme else if (amoled) rememberSteadyScheme(playerScheme.toPureBlack()) else playerScheme.animated(),
         motionScheme = motionFor(expressive),
         typography = rememberAppTypography(settings),
         shapes = shapesFor(expressive),
     ) {
-        CompositionLocalProvider(LocalAppShapes provides shapesFor(expressive), content = content)
+        CompositionLocalProvider(
+            LocalAppShapes provides shapesFor(expressive),
+            LocalGraphiteTheme provides settings.graphiteClassic,
+            LocalVelvetTheme provides settings.velvetArc,
+            content = content,
+        )
     }
 }
 

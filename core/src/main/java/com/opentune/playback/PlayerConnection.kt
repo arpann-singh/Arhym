@@ -108,6 +108,10 @@ class PlayerConnection(private val context: Context) {
      */
     val firstFrames = _firstFrames.asStateFlow()
 
+    init {
+        PlaybackRequests.replaceUpcomingHandler = ::replaceUpcoming
+    }
+
     private val _shuffleEnabled = MutableStateFlow(false)
     val shuffleEnabled = _shuffleEnabled.asStateFlow()
 

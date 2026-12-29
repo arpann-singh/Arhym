@@ -183,7 +183,7 @@ internal fun CollectionHero(
 
     val art = @Composable {
         Box(Modifier.riseIn(durationMs = 320, distance = 8.dp, fromScale = 0.98f).size(coverSize)) {
-            Box(Modifier.matchParentSize().shadow(24.dp, shape, ambientColor = glow, spotColor = glow))
+            Box(Modifier.matchParentSize().shadow(8.dp, shape, ambientColor = glow, spotColor = glow))
             cover(Modifier.matchParentSize().clip(shape).semantics { contentDescription = "$title cover" })
             Box(Modifier.matchParentSize().border(0.5.dp, WebInk.artworkStroke, shape))
         }

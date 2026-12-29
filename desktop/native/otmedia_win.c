@@ -13,12 +13,37 @@
  */
 #define COBJMACROS
 #include <windows.h>
-#include <roapi.h>
-#include <winstring.h>
-#include <inspectable.h>
-#include <eventtoken.h>
-#include <systemmediatransportcontrolsinterop.h>
+#include <unknwn.h>
 #include <stdlib.h>
+
+typedef void *HSTRING;
+typedef struct EventRegistrationToken { INT64 value; } EventRegistrationToken;
+typedef enum { RO_INIT_SINGLETHREADED = 0, RO_INIT_MULTITHREADED = 1 } RO_INIT_TYPE;
+
+static HRESULT (WINAPI *pRoInitialize)(RO_INIT_TYPE);
+static HRESULT (WINAPI *pRoGetActivationFactory)(HSTRING, const GUID *, void **);
+static HRESULT (WINAPI *pRoActivateInstance)(HSTRING, void **);
+static HRESULT (WINAPI *pWindowsCreateString)(const WCHAR *, UINT32, HSTRING *);
+static HRESULT (WINAPI *pWindowsDeleteString)(HSTRING);
+
+#define RoInitialize pRoInitialize
+#define RoGetActivationFactory pRoGetActivationFactory
+#define RoActivateInstance pRoActivateInstance
+#define WindowsCreateString pWindowsCreateString
+#define WindowsDeleteString pWindowsDeleteString
+
+static void ensure_winrt(void) {
+    if (pRoInitialize) return;
+    HMODULE combase = LoadLibraryW(L"combase.dll");
+    if (!combase) return;
+    pRoInitialize = (HRESULT (WINAPI *)(RO_INIT_TYPE))(void *)GetProcAddress(combase, "RoInitialize");
+    pRoGetActivationFactory = (HRESULT (WINAPI *)(HSTRING, const GUID *, void **))(void *)GetProcAddress(combase, "RoGetActivationFactory");
+    pRoActivateInstance = (HRESULT (WINAPI *)(HSTRING, void **))(void *)GetProcAddress(combase, "RoActivateInstance");
+    pWindowsCreateString = (HRESULT (WINAPI *)(const WCHAR *, UINT32, HSTRING *))(void *)GetProcAddress(combase, "WindowsCreateString");
+    pWindowsDeleteString = (HRESULT (WINAPI *)(HSTRING))(void *)GetProcAddress(combase, "WindowsDeleteString");
+}
+
+typedef HRESULT (STDMETHODCALLTYPE *GetForWindowFn)(void *, HWND, const GUID *, void **);
 
 #define OT_API __declspec(dllexport)
 
@@ -156,8 +181,9 @@ static HRESULT factory(const WCHAR *name, const GUID *iid, void **out) {
 
 static void ready(void) {
     if (!g_lock_ready) { InitializeCriticalSection(&g_lock); g_lock_ready = 1; }
+    ensure_winrt();
     /* Each calling thread joins the multi-threaded apartment; S_FALSE when it already has. */
-    RoInitialize(RO_INIT_MULTITHREADED);
+    if (RoInitialize) RoInitialize(RO_INIT_MULTITHREADED);
 }
 
 /* ---- The API ---------------------------------------------------------------------------- */
@@ -165,13 +191,14 @@ static void ready(void) {
 /* Takes the controls for [hwnd], calling [cb] for what they ask. 0 when ready, else the HRESULT. */
 OT_API int otm_start(void *hwnd, ot_media_cb cb) {
     ready();
+    if (!RoGetActivationFactory || !WindowsCreateString || !WindowsDeleteString) return (int)E_NOTIMPL;
     if (g_smtc) return 0;
     g_cb = cb;
-    ISystemMediaTransportControlsInterop *interop = NULL;
-    HRESULT hr = factory(L"Windows.Media.SystemMediaTransportControls", &IID_SMTC_INTEROP, (void **)&interop);
-    if (FAILED(hr)) return (int)hr;
+    void *interop = NULL;
+    HRESULT hr = factory(L"Windows.Media.SystemMediaTransportControls", &IID_SMTC_INTEROP, &interop);
+    if (FAILED(hr) || !interop) return (int)hr;
     void *smtc = NULL;
-    hr = interop->lpVtbl->GetForWindow(interop, (HWND)hwnd, &IID_SMTC, &smtc);
+    hr = SLOT(interop, 6, GetForWindowFn)(interop, (HWND)hwnd, &IID_SMTC, &smtc);
     release(interop);
     if (FAILED(hr) || !smtc) return (int)hr;
     SLOT(smtc, 11, PutBool)(smtc, TRUE);   /* IsEnabled */
@@ -251,10 +278,10 @@ OT_API void otm_state(int state, long long position_ms, long long duration_ms) {
     SLOT(smtc, 7, PutInt)(smtc, state == 2 ? 3 : state == 1 ? 4 : 2);
     if (smtc2 && duration_ms > 0) {
         HSTRING cls = NULL;
-        IInspectable *made = NULL;
+        IUnknown *made = NULL;
         void *timeline = NULL;
         const WCHAR *name = L"Windows.Media.SystemMediaTransportControlsTimelineProperties";
-        if (SUCCEEDED(WindowsCreateString(name, (UINT32)wcslen(name), &cls)) && SUCCEEDED(RoActivateInstance(cls, &made)) &&
+        if (SUCCEEDED(WindowsCreateString(name, (UINT32)wcslen(name), &cls)) && SUCCEEDED(RoActivateInstance(cls, (void **)&made)) &&
             SUCCEEDED(made->lpVtbl->QueryInterface(made, &IID_TIMELINE, &timeline))) {
             SLOT(timeline, 7, PutTime)(timeline, 0);                        /* StartTime */
             SLOT(timeline, 9, PutTime)(timeline, duration_ms * 10000);      /* EndTime */
